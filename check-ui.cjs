@@ -33,6 +33,20 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  page.on('response',res=>{if(res.url().endsWith('/api/rpc')){switches++;console.log('rpc',res.status())}})
  await page.goto(origin+'/#pair='+token)
  await page.waitForSelector('.meter',{timeout:8000})
+ // A second browser only has the public URL, even after the owner has paired.
+ assert.equal(new URL(page.url()).hash,'')
+ const visitor=await browser.newContext()
+ try{
+   const guest=await visitor.newPage()
+   await guest.goto(origin+'/')
+   await guest.getByText('连接这台手机',{exact:true}).waitFor({timeout:8000})
+   assert.equal(await guest.locator('.meter,.switch,.meters').count(),0)
+   const denied=await visitor.request.post(origin+'/api/rpc',{headers:{Origin:origin},data:{}})
+   assert.equal(denied.status(),401)
+   const replay=guest.waitForResponse(r=>r.url().endsWith('/api/rpc'),{timeout:8000}).then(r=>r.status())
+   await guest.evaluate(t=>location.hash='pair='+t,token)
+   assert.equal(await replay,401)
+ }finally{await visitor.close()}
  switches=0
  for(const [w,colorScheme] of [[375,'dark'],[320,'light'],[430,'light']]){
  await page.setViewportSize({width:w,height:640})

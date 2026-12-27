@@ -1,5 +1,7 @@
 # CC Remote
 
+[![Windows build](https://github.com/ZeroHomers0/cc-remote/actions/workflows/build.yml/badge.svg)](https://github.com/ZeroHomers0/cc-remote/actions/workflows/build.yml)
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZeroHomers0/cc-remote)
 
 [下载 Windows x64 客户端](https://github.com/ZeroHomers0/cc-remote/releases/latest/download/CC-Remote.exe) · [版本与校验值](https://github.com/ZeroHomers0/cc-remote/releases/latest)
@@ -45,6 +47,8 @@ Start-Process $app -ArgumentList revoke -Wait
 - 使用者必须信任提供前端脚本的 Worker 和仓库代码。修改前端的管理员能接触浏览器端数据。请仅部署到自己的账户，避免不受信任的脚本和自动更新。
 
 ## 5. 构建及分享
+
+[Windows build](https://github.com/ZeroHomers0/cc-remote/actions/workflows/build.yml) 在推送分支、向 main 提交 PR 或手动运行时执行测试和构建。在成功运行的 Artifacts 区域下载 Windows x64 程序和 SHA256 校验文件，保留 14 天。日常构建不发布正式版，也不会部署到 Cloudflare。普通用户请使用上方的正式版下载链接。
 
 Windows x64、Go 1.27、Node 24、Edge。项目根目录执行：
 
