@@ -1,0 +1,95 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fake struct{ switched bool }
+
+func (f *fake) list() ([]card, error) {
+	return []card{
+		{ID: "a", Label: "账号 2", Current: !f.switched, Plan: "Plus", Five: 59, Week: 70, FiveReset: "4h07m后重置", WeekReset: "6d10h后重置"},
+		{ID: "b", Label: "账号 1 · ch•••", Current: f.switched, Plan: "Plus", Five: 100, Week: 69, WeekReset: "6d09h后重置"},
+	}, nil
+}
+func (f *fake) change(id, from string) ([]card, error) {
+	if f.switched || from != "a" || id != "b" {
+		return nil, unsafeState
+	}
+	f.switched = true
+	return f.list()
+}
+func TestLocalHost(t *testing.T) {
+	endpoint := os.Getenv("CC_TEST_SOCKET")
+	if !strings.HasPrefix(endpoint, "ws://127.0.0.1:") {
+		t.Skip("local integration only")
+	}
+	d, e := openStore(":memory:")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer d.Close()
+	s := service{d, os.Getenv("CC_TEST_KEY"), new(fake)}
+	token, e := s.issue()
+	if e != nil {
+		t.Fatal(e)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
+	defer cancel()
+	t.Fatal(connect(ctx, endpoint, s, func() { fmt.Println("INVITE", token) }))
+}
+func TestProtocol(t *testing.T) {
+	d, e := openStore(":memory:")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer d.Close()
+	f := new(fake)
+	s := service{d, "test", f}
+	invite, e := s.issue()
+	if e != nil {
+		t.Fatal(e)
+	}
+	call := func(tok string, a action) (packet, reply) {
+		raw := strings.Split(tok, ".")[0]
+		key, _ := b64.DecodeString(raw)
+		g, _ := aead(key)
+		msg, _ := json.Marshal(a)
+		p := packet{Kid: hash(raw)}
+		p.Box = b64.EncodeToString(g.Seal(nil, nil, msg, []byte("request:"+p.Kid)))
+		res := s.handle(p)
+		var r reply
+		if res.Box != "" {
+			ct, _ := b64.DecodeString(res.Box)
+			plain, e := g.Open(nil, nil, ct, []byte("response:"+p.Box))
+			if e != nil || json.Unmarshal(plain, &r) != nil {
+				t.Fatal("invalid reply")
+			}
+		}
+		return p, r
+	}
+	now := time.Now().Unix()
+	p, pair := call(invite, action{Op: "pair", At: now})
+	if pair.Key == "" || s.handle(p).Box != "" {
+		t.Fatal("invite reuse")
+	}
+	p, cards := call(pair.Key, action{Op: "cards", At: now})
+	if len(cards.Cards) != 2 || s.handle(p).Box != "" {
+		t.Fatal("replay")
+	}
+	call(pair.Key, action{Op: "switch", At: now - 500, ID: "b", From: "a"})
+	if f.switched {
+		t.Fatal("expired change")
+	}
+	call(pair.Key, action{Op: "logout", At: now})
+	call(pair.Key, action{Op: "switch", At: now, ID: "b", From: "a"})
+	if f.switched {
+		t.Fatal("revoked device")
+	}
+}

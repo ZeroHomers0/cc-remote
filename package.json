@@ -1,0 +1,25 @@
+{
+  "name": "cc-remote",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "go test ./...",
+    "build": "vue-tsc --noEmit && vite build",
+    "test:ui": "npm run build && node check-ui.cjs",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "playwright-core": "^1.66.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6",
+    "vue-tsc": "^3.4.5",
+    "wrangler": "^4.177.0"
+  },
+  "private": true
+}

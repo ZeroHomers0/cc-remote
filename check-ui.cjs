@@ -1,0 +1,65 @@
+const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('assert')
+;(async()=>{
+ const browser=await chromium.launch({channel:'msedge',headless:true})
+ try{
+ const page=await browser.newPage({viewport:{width:512,height:512},isMobile:true,hasTouch:true})
+ if(process.argv.includes('--icons')){
+ for(const [name,n,pad] of [['icon192',192,0],['icon512',512,0],['maskable',512,14]]){
+ await page.setViewportSize({width:n,height:n})
+ await page.setContent(`<meta name="viewport" content="width=device-width"><style>body{margin:0}</style><svg viewBox="0 0 100 100" width="${n}" height="${n}"><rect width="100" height="100" rx="${pad?0:23}" fill="#f97316"/><g transform="translate(${pad} ${pad}) scale(${1-pad/50})" fill="none" stroke="white" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 36H78L64 22M79 64H22L36 78"/></g></svg>`)
+ await page.screenshot({path:'web/public/'+name+'.png',omitBackground:true})
+ }
+ return
+ }
+
+ const {spawn,execFileSync}=require("node:child_process")
+ const key=require("node:crypto").randomBytes(32).toString("hex")
+ const mf=await require("wrangler").unstable_dev("worker/index.mjs",{ip:"127.0.0.1",port:0,vars:{RELAY_SECRET:key},logLevel:'error',experimental:{disableExperimentalWarning:true}})
+ let proc
+ try{
+ const origin='http://127.0.0.1:'+mf.port
+ assert(origin.startsWith('http://127.0.0.1:'))
+ const host=origin.replace('http:','ws:')+'/api/host'
+ const bin=require('node:path').join(process.env.TEMP,'cc-test-host-'+process.pid+'.exe')
+ execFileSync('go',['test','-c','-o',bin,'.'])
+ proc=spawn(bin,['-test.run=TestLocalHost','-test.v'],{env:{...process.env,CC_TEST_SOCKET:host,CC_TEST_KEY:key}})
+ proc.on('exit',()=>fs.rmSync(bin,{force:true}))
+ const token=await new Promise((resolve,reject)=>{
+ proc.stdout.on('data',b=>{const t=b.toString().match(/INVITE ([-_a-zA-Z0-9.]+)/);if(t)resolve(t[1]);else if(!b.toString().includes('INVITE'))console.log(b.toString())})
+ proc.on('exit',()=>reject(Error('host stopped')))
+ })
+ let switches=0
+ page.on('pageerror',err=>console.error(err.message))
+ page.on('response',res=>{if(res.url().endsWith('/api/rpc')){switches++;console.log('rpc',res.status())}})
+ await page.goto(origin+'/#pair='+token)
+ await page.waitForSelector('.meter',{timeout:8000})
+ switches=0
+ for(const [w,colorScheme] of [[375,'dark'],[320,'light'],[430,'light']]){
+ await page.setViewportSize({width:w,height:640})
+ await page.emulateMedia({colorScheme})
+ assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth && document.querySelector('.install').getBoundingClientRect().bottom<=innerHeight))
+ await page.screenshot({path:process.env.TEMP+'/cc-test-'+w+'.png'})
+ }
+ await page.locator('.switch').click()
+ await page.getByText('取消',{exact:true}).click()
+ assert.equal(switches,0)
+ await page.locator('.switch').click()
+ await page.getByText('确认切换',{exact:true}).click()
+ await page.waitForSelector('[role=status]')
+ assert.equal(switches,1)
+ await page.locator('.install').click()
+ await page.waitForSelector('dialog[open]')
+ await page.locator('[aria-label=关闭]').click()
+ await page.evaluate(()=>{const e=new Event('beforeinstallprompt');e.prompt=async()=>{window.prompted=true};dispatchEvent(e)})
+ await page.locator('.install').click()
+ assert(await page.evaluate(()=>window.prompted))
+ await page.evaluate(()=>dispatchEvent(new Event('appinstalled')))
+ assert.equal(await page.locator('.install').count(),0)
+ await page.locator('[aria-label="\u66f4\u591a\u64cd\u4f5c"]').click()
+ await page.locator('.danger').click()
+ await page.locator('.primary').click()
+ await page.waitForSelector('.meter',{state:'detached',timeout:6000})
+ console.log('Edge checks passed')
+ }finally{proc?.kill();await mf.stop()}
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

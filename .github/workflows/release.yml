@@ -1,0 +1,32 @@
+name: Windows release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:ui
+      - run: go test ./...
+      - run: go vet ./...
+      - run: go build -trimpath -ldflags="-H=windowsgui -s -w" -o CC-Remote.exe .
+      - name: Publish release and deploy button
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $repo = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"
+          $sha = (Get-FileHash CC-Remote.exe).Hash
+          $note = "[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=$repo)`n`n[安装说明]($repo#readme)`n`nSHA256 $sha"
+          gh release create "$env:GITHUB_REF_NAME" CC-Remote.exe --verify-tag --notes "$note"

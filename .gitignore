@@ -1,0 +1,15 @@
+node_modules/
+dist/
+release/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+.env*
+*.exe
+*.db*
+*.token
+worker.json
+pair.png
+*.log
+*.tmp
+ready.pid
