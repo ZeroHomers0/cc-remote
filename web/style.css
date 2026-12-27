@@ -46,7 +46,8 @@ i{width:7px;height:7px;border-radius:50%;background:var(--bar)}
 .meters{display:grid;gap:4px;margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}
 .meter{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;font-size:13px;color:var(--sub);overflow-wrap:anywhere}
 .meter b{color:var(--blue);font-size:14px;font-weight:650}
-.meter .low,.meter.warning{color:var(--danger);font-weight:600}
+.meter .low{color:var(--warning)}
+.meter .empty,.meter.warning{color:var(--danger);font-weight:600}
 .meter small{margin-left:auto;white-space:nowrap}
 .install{margin:12px auto 0;color:var(--muted);font-size:14px;background:transparent}
 .install svg{width:17px;height:17px}

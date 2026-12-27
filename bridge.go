@@ -26,6 +26,7 @@ import (
 var automation string
 
 type card struct {
+	Badges                                       []string
 	Name                                         string `json:"-"`
 	ID, Label, Plan, Action, Status, Hint, Quota string
 	Official, CanDirect                          bool
@@ -34,6 +35,7 @@ type card struct {
 	FiveReset, WeekReset                         string
 }
 type visible struct {
+	Badges                            []string
 	Name, Plan, Quota, Action, Status string
 	Route                             bool
 	Current                           bool
@@ -190,6 +192,13 @@ func match(dir, app string, rows []visible) ([]card, error) {
 				return nil, unsafeState
 			}
 			c.Plan = r.Plan
+			for _, badge := range r.Badges {
+				if badge == "官方" {
+					c.Official = true
+				} else {
+					c.Badges = append(c.Badges, badge)
+				}
+			}
 			c.Current = r.Current
 			c.Status = r.Status
 			c.Action = r.Action
@@ -197,7 +206,7 @@ func match(dir, app string, rows []visible) ([]card, error) {
 				c.Hint = "需要路由"
 				c.CanDirect = app != "claude-desktop" && r.Action == "开启路由" && !r.Current
 			}
-			if c.Action == "" && !c.Current && c.Hint == "" {
+			if c.Action == "" && !c.Current && c.Hint == "" && len(c.Badges) == 0 {
 				c.Hint = "请在电脑端操作"
 			}
 			if len(r.Quota) <= 768 && !sensitive.MatchString(r.Quota) && !strings.Contains(r.Quota, "@") {

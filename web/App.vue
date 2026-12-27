@@ -3,7 +3,7 @@ import {computed,ref,shallowRef} from 'vue'
 type App={ID:string,Label:string,Count:number}
 const apps=ref<App[]>([]), selected=ref(localStorage.getItem('cc-app')||'codex')
 const active=computed(()=>apps.value.find(a=>a.ID===selected.value))
-type Card={CanDirect?:boolean,Quota?:string,Official?:boolean,Status?:string,Action?:string,Hint?:string,ID:string,Label:string,Plan:string,Current:boolean,Five:number,Week:number,FiveReset:string,WeekReset:string}
+type Card={Badges?:string[],CanDirect?:boolean,Quota?:string,Official?:boolean,Status?:string,Action?:string,Hint?:string,ID:string,Label:string,Plan:string,Current:boolean,Five:number,Week:number,FiveReset:string,WeekReset:string}
 const cards=ref<Card[]>([]), busy=ref(false), error=ref(''), message=ref(''), paired=ref(false), updated=ref('')
 const current=computed(()=>cards.value.find(c=>c.Current))
 const score=(c:Card)=>Math.min(c.Five,c.Week)
@@ -13,6 +13,12 @@ const needPair=ref(false),deviceCode=ref('')
 function emailSuffix(name:string){
  return name.match(/ \([^()\s]+@[^()\s]+\)$/)?.[0]||''
 }
+function quotaTone(parts:string[],j:number){
+ const value=parseFloat(parts[j])
+ const used=/已用\s*$/.test(parts[j-1])||(/已用\s*\d/.test(parts.join(''))&&!parts.join('').includes('剩余'))
+ const left=used?100-value:value
+ return {low:left<20,empty:left<=0}
+}
 function quotaLines(c:Card){
  const raw=c.Quota||[
   c.Five>=0?'5 小时剩余 '+c.Five+'% '+c.FiveReset:'',
@@ -20,7 +26,7 @@ function quotaLines(c:Card){
  ].join('\n')
  return raw.split(/\n|(?<!·)\s+(?=每[周月日年])/).map(line=>line.trim()).filter(Boolean).map(text=>{
   const reset=text.match(/[\d天小时分钟秒dhms]+后重置$/)?.[0]||''
-  return {reset,warning:/用完|过期|到期|失效|不足|耗尽|失败/.test(text),
+  return {reset,warning:/用完|已过期|已到期|失效|不足|耗尽|失败|待刷新/.test(text),
     parts:text.slice(0,text.length-reset.length).trim().split(/(\d+(?:\.\d+)?%)/)}
  })
 }
@@ -41,7 +47,12 @@ async function run(action:string,key?:string,choice?:string){
   if(!result.Apps)throw Error('请更新电脑端 CC Remote 后再切换供应商')
   deviceCode.value=result.DeviceCode;paired.value=true;needPair.value=false
   updated.value=new Date().toLocaleTimeString('zh-CN',{hour12:false})
-  if(change)message.value=choice==='仍然直连切换'?'已直连切换。该供应商需要路由，当前可能无法使用。':active.value?.Label+' 已更新。现有会话可能需要重启客户端。'
+  if(change){
+    message.value=choice==='仍然直连切换'?'已直连切换。该供应商需要路由，当前可能无法使用。':active.value?.Label+' 已更新。'
+    if(selected.value==='codex'&&target.value?.Action!=='路由到此'){
+      message.value+=' 若仍提示额度不足，在 T3 Code 当前对话的命令面板中选择「重启智能体会话」，再发送「继续」。'
+    }
+  }
  }catch(e){if(e instanceof PairRequired){needPair.value=true;paired.value=false;cards.value=[];apps.value=[]};error.value=e instanceof TypeError?'无法连接，请检查电脑和网络状态':String((e as Error).message);if(action==='switch')cards.value=[]}
  finally{busy.value=false}
 }
@@ -127,16 +138,17 @@ load()
       <div class="identity">
       <strong>{{c.Label.slice(0,c.Label.length-emailSuffix(c.Label).length)}}</strong>
       <span v-if="c.Official" class="plan">官方</span>
+      <span v-for="badge in c.Badges" :key="badge" class="plan">{{badge}}</span>
       <span v-if="c.Plan" class="plan">{{c.Plan}}</span>
       <small class="email" v-if="emailSuffix(c.Label)">{{emailSuffix(c.Label).trim()}}</small>
-      <small v-if="c.Hint&&c.Action!=='开启路由'" class="hint">{{c.Hint}}</small>
+      <small v-if="c.Hint" class="hint">{{c.Hint}}</small>
       </div>
       <span v-if="c.Current" class="selected push"><i></i>{{c.Status||'使用中'}}</span>
-      <button v-else-if="c.Action" class="switch push" :class="{route:c.Action.includes('路由')}" :disabled="busy" @click="show('switch',c)">{{c.Action}}</button>
+      <button v-else-if="c.Action" class="switch push" :aria-label="c.Action" :class="{route:c.Action.includes('路由')}" :disabled="busy" @click="show('switch',c)">{{c.Action==='开启路由'?'切换':c.Action}}</button>
     </div>
     <div v-if="c.Quota||c.Five>=0||c.Week>=0" class="meters">
       <div v-for="(row,i) in quotaLines(c)" :key="i" class="meter" :class="{warning:row.warning}">
-        <span><template v-for="(part,j) in row.parts" :key="j"><b v-if="j%2" :class="{low:parseFloat(part)<20}">{{part}}</b><template v-else>{{part}}</template></template></span>
+        <span><template v-for="(part,j) in row.parts" :key="j"><b v-if="j%2" :class="quotaTone(row.parts,j)">{{part}}</b><template v-else>{{part}}</template></template></span>
         <small v-if="row.reset">{{row.reset}}</small>
       </div>
     </div>

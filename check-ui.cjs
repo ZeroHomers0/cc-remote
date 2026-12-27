@@ -56,10 +56,12 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  }
  await page.getByRole('button',{name:/Claude Code/}).click()
  await page.getByText('DeepSeek',{exact:true}).waitFor()
- assert.equal(await page.locator('.meter').count(),3)
- assert.deepEqual(await page.locator('.meter b').allTextContents(),['100%','65%','80%'])
+ assert.equal(await page.locator('.meter').count(),4)
+ assert.equal(await page.locator('.meter .low').innerText(),'92%')
+ assert.equal(await page.getByText('协议不同',{exact:true}).count(),1)
+ assert.deepEqual(await page.locator('.meter b').allTextContents(),['92%','100%','65%','80%'])
  assert.equal(await page.locator('.warning').innerText(),'每月已用完')
- assert.match(await page.locator('.meter').nth(1).innerText(),/每周 65% · 每月 80%/)
+ assert.match(await page.locator('.meter').nth(2).innerText(),/每周 65% · 每月 80%/)
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
  switches=0
  await page.getByRole('button',{name:'开启路由'}).click()
@@ -83,6 +85,7 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  await page.locator('.switch').click()
  await page.getByText('确认切换',{exact:true}).click()
  await page.waitForSelector('[role=status]')
+ assert.match(await page.locator('[role=status]').innerText(),/重启智能体会话/)
  assert.equal(switches,1)
  await page.locator('.install').click()
  await page.waitForSelector('dialog[open]')

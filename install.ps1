@@ -1,4 +1,4 @@
-﻿param([switch]$Configure,[switch]$Purge,[switch]$Remove,[string]$SourceExe=$env:CC_SETUP_BINARY)
+﻿param([switch]$Inline,[switch]$Configure,[switch]$Purge,[switch]$Remove,[string]$SourceExe=$env:CC_SETUP_BINARY)
 $ErrorActionPreference='Stop'
 if(!$SourceExe){$SourceExe=Join-Path $PSScriptRoot "cc-remote.exe"}
 $dir=Join-Path $env:LOCALAPPDATA 'CCRemote'
@@ -10,8 +10,8 @@ function Stop-Companion {
 }
 if($Purge){
   Add-Type -AssemblyName System.Windows.Forms
-  if([Windows.Forms.MessageBox]::Show('将停止 CC Remote，恢复快捷方式，清除本机所有配对、连接密钥和日志。不会删除 CC Switch、供应商或云端 Worker。','卸载并清除本机数据','YesNo','Warning','Button2') -ne 'Yes'){return}
-  if([IO.Path]::GetFullPath($SourceExe) -eq $agent -and !$env:CC_SETUP_BINARY){throw '请从下载目录运行卸载'}
+  if(!$Inline -and [Windows.Forms.MessageBox]::Show('将停止 CC Remote，恢复快捷方式，清除本机所有配对、连接密钥和日志。不会删除 CC Switch、供应商或云端 Worker。','卸载并清除本机数据','YesNo','Warning','Button2') -ne 'Yes'){return}
+  if([IO.Path]::GetFullPath($SourceExe) -eq $agent -and !$env:CC_SETUP_BINARY -and !$Inline){throw '请从下载目录运行卸载'}
   $Remove=$true
 }
 if($Remove){
@@ -32,7 +32,7 @@ if($Remove){
       if(Test-Path -LiteralPath $item -PathType Leaf){Remove-Item -LiteralPath $item -Force}
     }
     if(!(Get-ChildItem -LiteralPath $dir -Force)){[IO.Directory]::Delete($dir,$false)}
-    [void][Windows.Forms.MessageBox]::Show('CC Remote 已卸载。本机配对已失效，请在手机上清除站点数据。','CC Remote')
+    if(!$Inline){[void][Windows.Forms.MessageBox]::Show('CC Remote 已卸载。本机配对已失效，请在手机上清除站点数据。','CC Remote')}
   }elseif(Test-Path $agent){Start-Process -FilePath $agent -ArgumentList 'revoke' -WindowStyle Hidden -Wait}
   return
 }
@@ -113,14 +113,11 @@ for($i=0;$i -lt $links.Count;$i++){
   $link.Save()
 }
 $ready=Join-Path $dir 'ready.pid'
-$running=Start-Process -FilePath $agent -ArgumentList 'run' -PassThru -WindowStyle Hidden
+$running=Start-Process -FilePath $agent -ArgumentList 'run-pair' -PassThru -WindowStyle Hidden
 for($i=0;$i -lt 60;$i++){
  Start-Sleep -Milliseconds 500
  if($running.HasExited){break}
  if((Test-Path $ready) -and (Get-Content $ready -Raw) -eq [string]$running.Id){
-  $pair=Start-Process -FilePath $agent -ArgumentList 'pair' -PassThru -Wait -WindowStyle Hidden
-  if($pair.ExitCode){throw '无法生成配对码'}
-  Start-Process -FilePath "$dir\pair.png"
   return
  }
 }

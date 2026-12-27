@@ -76,11 +76,25 @@ for($j=0;$j -lt $starts.Count-1;$j++){
   $slice=$names[$start..$end]
   $name=$slice[0]
   if($slice -notcontains "编辑 $name"){continue}
-  $quota=($slice | Where-Object {
-    $_ -cne $name -and $_ -match '^(?:\d+\s*小时|每[天日周月年]|今日|本[周月]|剩余|余额|积分|额度|套餐|订阅|已过期|已到期|已失效|已用完|查询失败|未查到|暂无额度|授权已|登录已|用量|限额)' -and
-    $_ -match '%|过期|到期|失效|用完|耗尽|余额|积分|不足|重置|失败|未查到|暂无额度|已用|剩余'
-  } | Select-Object -Unique) -join "`n"
-  $plan=($slice | Where-Object {$_ -match '^(Plus|Pro|Free|Team|Business|Enterprise|Edu)$'} | Select-Object -First 1)
+  # ProviderCard / QuotaLines expose merged rows as one accessible button.
+  $badges=@()
+  $lines=@()
+  $plan=''
+  for($k=$start+1;$k -le $end;$k++){
+    $text=$names[$k]
+    if(!$text -or $text -ceq $name){continue}
+    $kind=$nodes[$k].Current.ControlType
+    if($kind -eq [System.Windows.Automation.ControlType]::Text){
+      if($text -match '^(官方|直连时使用|切换后默认|默认|没有模型|\d+ 个模型|Hermes 托管|协议不同|P\d+|OpenAI 账号)$'){$badges+=$text;continue}
+      if($text -match '^(Plus|Pro|Pro\+|Free|Team|Business|Enterprise|Edu|Max(?: (?:5|20)x)?|Ultra|Go|Individual|Premium|Starter)$'){$plan=$text;continue}
+    }elseif($kind -ne [System.Windows.Automation.ControlType]::Button){continue}
+    if($text -match '^(?:编辑 |用 |删除 |复制 |打开 |https?://)' -or $text -match '的更多操作$'){continue}
+    if($text -match '^(?:套餐已过期|登录已过期|令牌待刷新|额度查询失败|点刷新查询额度|余额 |Key 剩余 |剩余额度 |已用 |Credits 约 |重置剩余 |已用完|已过期|已到期|已失效|授权已过期|查询失败|未查到|暂无额度)' -or
+       $text -match '^[\p{L}\d ._+()/\-]{0,36}(?:(?:剩余|已用)\s*\d+(?:\.\d+)?%|已用完| \d+(?:\.\d+)?%(?:\s|$))'){
+      $lines+=$text
+    }
+  }
+  $quota=($lines|Select-Object -Unique) -join "`n"
   $status=''
   $action=''
   foreach($text in @('使用中','路由中','当前默认')){if($slice -contains $text){$status=$text}}
@@ -94,7 +108,7 @@ for($j=0;$j -lt $starts.Count-1;$j++){
       if($request.target -and $name -ceq $request.target -and $requiredAction -ceq $action){$buttons+=$nodes[$k]}
     }
   }
-  $cards+=@{name=$name;current=[bool]$status;status=$status;action=$action;quota=[string]$quota;plan=[string]$plan;route=($slice -contains '需要路由')}
+  $cards+=@{badges=@($badges|Select-Object -Unique);name=$name;current=[bool]$status;status=$status;action=$action;quota=[string]$quota;plan=[string]$plan;route=($slice -contains '需要路由')}
 }
 if($request.target){
   if($buttons.Count -ne 1 -or @($cards|Where-Object {$_.name -ceq $request.target}).Count -ne 1){throw 'ambiguous'}
