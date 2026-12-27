@@ -128,11 +128,23 @@ func main() {
 	}
 	b := bridge{find(), filepath.Join(home, ".cc-switch")}
 	if mode == "check" {
-		cards, e := b.list()
+		apps, e := b.apps()
 		if e != nil {
 			log.Fatal(e)
 		}
-		fmt.Printf("official=%d\n", len(cards))
+		for _, a := range apps {
+			cs, err := b.list(a.ID)
+			fmt.Printf("%s count=%d err=%v ", a.ID, len(cs), err)
+			for _, c := range cs {
+				fmt.Printf("[%s/%s/%s]", c.Status, c.Action, c.Hint)
+			}
+			fmt.Println()
+		}
+		cards, e := b.list("")
+		if e != nil {
+			log.Fatal(e)
+		}
+		fmt.Printf("providers=%d\n", len(cards))
 		return
 	}
 	u, e := url.Parse(cfg.URL)

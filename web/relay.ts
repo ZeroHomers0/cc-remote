@@ -3,7 +3,7 @@ const decode=(s:string)=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'
 const encode=(b:Uint8Array)=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
 const slot='cc-remote-v2'
 export class PairRequired extends Error {}
-export async function request(Op:string, args:{ID?:string,From?:string}={}, invite?:string){
+export async function request(Op:string, args:{ID?:string,From?:string,App?:string,Action?:string}={}, invite?:string){
   const token=invite||localStorage.getItem(slot)
   if(!token||!/^[-_A-Za-z0-9]{43}\.[a-f0-9]{64}$/.test(token))throw new PairRequired('请在电脑上生成配对二维码')
   const [raw,ticket]=token.split('.')
@@ -19,8 +19,7 @@ export async function request(Op:string, args:{ID?:string,From?:string}={}, invi
   const data=decode(await res.text())
   const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12),additionalData:enc.encode('response:'+box)},key,data.slice(12))
   const result=JSON.parse(new TextDecoder().decode(clear))
-  if(result.Error)throw Error(result.Error)
-  if(Op==='pair')localStorage.setItem(slot,result.Key)
+    if(Op==='pair')localStorage.setItem(slot,result.Key)
   if(Op==='logout')localStorage.removeItem(slot)
-  return result.Cards
+  return result
 }

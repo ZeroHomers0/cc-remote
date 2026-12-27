@@ -49,8 +49,9 @@ func openStore(path string) (*sql.DB, error) {
 }
 
 type controller interface {
-	list() ([]card, error)
-	change(string, string) ([]card, error)
+	apps() ([]application, error)
+	list(string) ([]card, error)
+	change(string, string, string, string) ([]card, error)
 }
 type service struct {
 	d      *sql.DB
@@ -66,12 +67,14 @@ type packet struct {
 	Box string `json:"box"`
 }
 type action struct {
-	Op, ID, From string
-	At           int64
+	Op, ID, From, App, Action string
+	At                        int64
 }
 type reply struct {
 	Key, Error string
 	Cards      []card
+	Apps       []application
+	App        string
 }
 
 func (s service) newKey(tx *sql.Tx, kind string, ttl time.Duration) (string, error) {
@@ -170,11 +173,29 @@ func (s service) handle(p packet) packet {
 	if tx.Commit() != nil {
 		return out
 	}
-	switch a.Op {
-	case "cards":
-		r.Cards, e = s.b.list()
-	case "switch":
-		r.Cards, e = s.b.change(a.ID, a.From)
+	if a.Op == "cards" || a.Op == "switch" {
+		r.Apps, e = s.b.apps()
+		if e == nil && len(r.Apps) > 0 {
+			r.App = a.App
+			valid := false
+			for _, app := range r.Apps {
+				if app.ID == a.App {
+					valid = true
+				}
+			}
+			if a.Op == "cards" {
+				if !valid {
+					r.App = r.Apps[0].ID
+				}
+				r.Cards, e = s.b.list(r.App)
+			} else if valid {
+				r.Cards, e = s.b.change(a.App, a.ID, a.From, a.Action)
+			} else {
+				e = unsafeState
+			}
+		} else if e == nil {
+			r.Cards = []card{}
+		}
 	}
 	if e != nil {
 		r.Error = e.Error()

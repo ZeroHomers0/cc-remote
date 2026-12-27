@@ -12,18 +12,24 @@ import (
 
 type fake struct{ switched bool }
 
-func (f *fake) list() ([]card, error) {
+func (f *fake) apps() ([]application, error) {
+	return []application{{ID: "codex", Label: "Codex", Count: 2}, {ID: "claude", Label: "Claude Code", Count: 2}}, nil
+}
+func (f *fake) list(app string) ([]card, error) {
+	if app == "claude" {
+		return []card{{ID: "x", Label: "DeepSeek", Current: true, Five: -1, Week: -1}, {ID: "y", Label: "OpenCode Go", Action: "切换", Five: -1, Week: -1}}, nil
+	}
 	return []card{
 		{ID: "a", Label: "账号 2", Current: !f.switched, Plan: "Plus", Five: 59, Week: 70, FiveReset: "4h07m后重置", WeekReset: "6d10h后重置"},
-		{ID: "b", Label: "账号 1 · ch•••", Current: f.switched, Plan: "Plus", Five: 100, Week: 69, WeekReset: "6d09h后重置"},
+		{ID: "b", Action: "切换", Label: "账号 1 · ch•••", Current: f.switched, Plan: "Plus", Five: 100, Week: 69, WeekReset: "6d09h后重置"},
 	}, nil
 }
-func (f *fake) change(id, from string) ([]card, error) {
-	if f.switched || from != "a" || id != "b" {
+func (f *fake) change(app, id, from, op string) ([]card, error) {
+	if app != "codex" || op != "切换" || f.switched || from != "a" || id != "b" {
 		return nil, unsafeState
 	}
 	f.switched = true
-	return f.list()
+	return f.list(app)
 }
 func TestLocalHost(t *testing.T) {
 	endpoint := os.Getenv("CC_TEST_SOCKET")

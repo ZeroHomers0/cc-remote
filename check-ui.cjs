@@ -54,6 +54,12 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth && document.querySelector('.install').getBoundingClientRect().bottom<=innerHeight))
  await page.screenshot({path:process.env.TEMP+'/cc-test-'+w+'.png'})
  }
+ await page.getByRole('button',{name:/Claude Code/}).click()
+ await page.getByText('DeepSeek',{exact:true}).waitFor()
+ assert.equal(await page.locator('.meters').count(),0)
+ await page.getByRole('button',{name:/Codex/}).click()
+ await page.waitForSelector('.meter')
+ switches=0
  await page.locator('.switch').click()
  await page.getByText('取消',{exact:true}).click()
  assert.equal(switches,0)

@@ -36,36 +36,50 @@ function Find-Window {
 }
 $root=Find-Window
 $nodes=Nodes
-if(!($nodes | Where-Object {$_.Current.Name -eq 'Codex 的更多操作'})){
-  $tab=@($nodes | Where-Object {$_.Current.Name -eq 'Codex' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button})
+$labels=@($request.labels)
+function OnPage { return @($nodes|Where-Object {$_.Current.Name -in $headers}).Count -eq 1 }
+$headers=@($labels|ForEach-Object {"$_ 的更多操作"})
+if(!(OnPage)){
+  $tab=@($nodes|Where-Object {$_.Current.Name -in $labels -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button})
   if($tab.Count -ne 1){throw 'tab'}
   Press $tab[0]
-  Start-Sleep -Milliseconds 650
+  Start-Sleep -Milliseconds 750
   $nodes=Nodes
 }
-$names=@($nodes | ForEach-Object {$_.Current.Name})
-if($names -notcontains 'Codex 的更多操作' -or $names -notcontains '直连 生效中'){throw 'direct'}
+if(!(OnPage)){throw 'wrong page'}
+$names=@($nodes|ForEach-Object {$_.Current.Name})
 $starts=@(for($i=0;$i -lt $names.Count;$i++){if($names[$i] -eq '拖拽排序'){$i}})+@($names.Count)
 $cards=@()
 $buttons=@()
 for($j=0;$j -lt $starts.Count-1;$j++){
   $start=$starts[$j]+1
   $end=$starts[$j+1]-1
+  if($end -lt $start){continue}
   $slice=$names[$start..$end]
   $name=$slice[0]
-  if($slice -notcontains '官方' -or $slice -notcontains "编辑 $name"){continue}
+  if($slice -notcontains "编辑 $name"){continue}
   $quota=($slice | Where-Object {$_ -match '小时剩余|每周剩余'} | Select-Object -First 1)
   $plan=($slice | Where-Object {$_ -match '^(Plus|Pro|Free|Team|Business|Enterprise|Edu)$'} | Select-Object -First 1)
-  $cards+=@{name=$name;current=($slice -contains '使用中');quota=[string]$quota;plan=[string]$plan}
-  if($name -ceq $request.target -and $request.target){
-    for($k=$start;$k -le $end;$k++){
-      if($names[$k] -eq '切换' -and $nodes[$k].Current.ControlType -eq [System.Windows.Automation.ControlType]::Button){$buttons+=$nodes[$k]}
+  $status=''
+  $action=''
+  foreach($text in @('使用中','路由中','当前默认')){if($slice -contains $text){$status=$text}}
+  for($k=$start+1;$k -le $end;$k++){
+    if($nodes[$k].Current.ControlType -ne [System.Windows.Automation.ControlType]::Button){continue}
+    if($names[$k] -in @('移除','停用') -and !$status){$status='已启用'}
+    if($names[$k] -in @('切换','路由到此','回到直连并使用','添加','启用','设为默认') -and $nodes[$k].Current.IsEnabled){
+      if($action){throw 'duplicate actions'}
+      $action=$names[$k]
+      if($request.target -and $name -ceq $request.target -and $request.action -ceq $action){$buttons+=$nodes[$k]}
     }
   }
+  $cards+=@{name=$name;current=[bool]$status;status=$status;action=$action;quota=[string]$quota;plan=[string]$plan;route=($slice -contains '需要路由')}
 }
 if($request.target){
-  if($buttons.Count -ne 1 -or @($cards | Where-Object {$_.name -ceq $request.target}).Count -ne 1){throw 'ambiguous'}
-  if(@($cards | Where-Object {$_.current -and $_.name -ceq $request.expected}).Count -ne 1){throw 'stale'}
+  if($buttons.Count -ne 1 -or @($cards|Where-Object {$_.name -ceq $request.target}).Count -ne 1){throw 'ambiguous'}
+  $now=@($cards|Where-Object current|ForEach-Object name|Sort-Object)
+  $before=@($request.expected|Sort-Object)
+  if($before.Count -ne $now.Count){throw 'stale'}
+  for($j=0;$j -lt $now.Count;$j++){if($before[$j] -cne $now[$j]){throw 'changed'}}
   Press $buttons[0]
 }
 ConvertTo-Json -InputObject $cards -Compress
