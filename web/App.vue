@@ -3,8 +3,11 @@ import {computed,ref,shallowRef} from 'vue'
 type App={ID:string,Label:string,Count:number}
 const apps=ref<App[]>([]), selected=ref(localStorage.getItem('cc-app')||'codex')
 const active=computed(()=>apps.value.find(a=>a.ID===selected.value))
-type Card={Badges?:string[],CanDirect?:boolean,Quota?:string,Official?:boolean,Status?:string,Action?:string,Hint?:string,ID:string,Label:string,Plan:string,Current:boolean,Five:number,Week:number,FiveReset:string,WeekReset:string}
+type Card={Modes?:string[],View?:string,Mode?:string,Badges?:string[],CanDirect?:boolean,Quota?:string,Official?:boolean,Status?:string,Action?:string,Hint?:string,ID:string,Label:string,Plan:string,Current:boolean,Five:number,Week:number,FiveReset:string,WeekReset:string}
 const cards=ref<Card[]>([]), busy=ref(false), error=ref(''), message=ref(''), paired=ref(false), updated=ref('')
+const mode=computed(()=>cards.value.find(c=>c.Mode)?.Mode)
+const view=computed(()=>cards.value.find(c=>c.View)?.View)
+const modes=computed(()=>cards.value.find(c=>c.Modes?.length)?.Modes||[])
 const current=computed(()=>cards.value.find(c=>c.Current))
 const score=(c:Card)=>Math.min(c.Five,c.Week)
 const best=computed(()=>cards.value.filter(c=>c.Action==='切换'&&!c.Hint&&!c.Current&&score(c)>0&&!/用完|过期|到期|失效|每月/.test(c.Quota||'')).sort((a,b)=>score(b)-score(a))[0])
@@ -13,7 +16,7 @@ const needPair=ref(false),deviceCode=ref('')
 function emailSuffix(name:string){
  return name.match(/ \([^()\s]+@[^()\s]+\)$/)?.[0]||''
 }
-const activity=ref('')
+const activity=ref(''),readingOptions=ref(false)
 function quotaLines(c:Card){
  const raw=c.Quota||[
   c.Five>=0?'5 小时剩余 '+c.Five+'% '+c.FiveReset:'',
@@ -39,13 +42,14 @@ const displayCards=computed(()=>cards.value.map(c=>({...c,lines:quotaLines(c),em
 import {request,PairRequired} from './relay'
 async function run(action:string,key?:string,choice?:string){
  if(busy.value)return
- activity.value=action==='switch'?'正在切换…':action==='logout'?'正在解绑…':key?'正在配对…':'正在同步…'
+ readingOptions.value=action==='view'&&choice!=='直连'&&choice!==mode.value
+ activity.value=action==='view'?'读取'+choice+'…':action==='switch'?'正在切换…':action==='logout'?'正在解绑…':key?'正在配对…':'正在同步…'
  busy.value=true;error.value='';message.value=''
  try{
   if(action==='logout'){await request('logout');paired.value=false;needPair.value=true;cards.value=[];apps.value=[];return}
   if(key)await request('pair',{},key)
   const change=action==='switch'
-  const result=change?await request('switch',{App:selected.value,Action:choice??target.value?.Action,ID:target.value?.ID,From:current.value?.ID}):await request('cards',{App:selected.value})
+  const result=change?await request('switch',{App:selected.value,View:view.value,Mode:mode.value,Action:choice??target.value?.Action,ID:target.value?.ID,From:current.value?.ID}):await request('cards',{App:selected.value,View:action==='view'?choice:undefined})
   apps.value=result.Apps??[{ID:'codex',Label:'Codex',Count:result.Cards?.length||0}]
   selected.value=result.App||'codex'
   localStorage.setItem('cc-app',selected.value)
@@ -61,7 +65,7 @@ async function run(action:string,key?:string,choice?:string){
     }
   }
  }catch(e){if(e instanceof PairRequired){needPair.value=true;paired.value=false;cards.value=[];apps.value=[]};error.value=e instanceof DOMException&&e.name==='TimeoutError'?'请求超时，请刷新确认电脑端状态。':e instanceof TypeError?'无法连接，请检查电脑和网络状态':String((e as Error).message);if(action!=='logout')cards.value=[]}
- finally{busy.value=false}
+ finally{busy.value=false;readingOptions.value=false}
 }
 type InstallEvent=Event & {prompt():Promise<unknown>}
 const installPrompt=shallowRef<InstallEvent>()
@@ -91,6 +95,8 @@ async function install(){
 const confirmation=computed(()=>{
  const name=active.value?.Label
  switch(target.value?.Action){
+ case '开始路由':return name+' 的请求将经本机 CC Switch 转发到所选供应商。请保持 CC Switch 运行。'+(mode.value==='聚合'?'退出聚合后，聚合模型将不可用。':'')
+ case '切换到聚合模式':return '将此供应商设为聚合默认。保留电脑端的聚合成员和子代理设置，暂停故障转移。部分客户端需要重启才能看到聚合模型。'
  case '开启路由':return '直连切换过去，'+name+' 会无法使用它。开始路由会改写连接配置，请求经本机代理转发，请保持 CC Switch 运行。'
  case '路由到此':return name+' 的后续请求将通过本机代理转发给这个供应商。'
  case '回到直连并使用':return name+' 将退出路由或聚合并恢复直连。聚合模型将不再可用，请先结束当前任务。'
@@ -129,10 +135,18 @@ load()
       {{app.Label}}<span>{{app.Count}}</span>
     </button>
   </nav>
+  <div v-if="mode&&modes.length" class="modes" role="group" aria-label="连接模式">
+    <button v-for="item in modes" :key="item" :aria-pressed="item===view" :disabled="busy" :data-mode="item" @click="item!==view&&run('view',undefined,item)">
+      {{item}}<span v-if="mode===item" class="mode">生效中</span>
+    </button>
+  </div>
   <div class="title">
     <h1>{{apps.length===1?active?.Label+" 供应商":"供应商"}}</h1>
+    <span v-if="mode&&!modes.length" class="mode" :data-mode="mode" :aria-label="'当前生效模式：'+mode">{{mode}}</span>
     <small class="push" aria-live="polite">{{busy?activity:needPair?'未配对':error?'同步失败':updated?updated+' 更新':''}}</small>
   </div>
+  <small v-if="readingOptions" class="preview-note" role="status">正在从电脑读取可选供应商，约需 15 秒。请勿操作桌面弹窗。</small>
+  <small class="preview-note" v-else-if="view&&view!==mode">当前仍为{{mode}}。{{view==='聚合'?'选择默认供应商':view==='路由'?'选择路由目标':'选择直连供应商'}}并确认后生效。</small>
   <p class="alert" role="alert" v-if="error&&!needPair">{{error}}<button @click="run('read')" :disabled="busy">重新读取</button></p>
   <p role="status" v-if="message">{{message}}</p>
   <section v-if="needPair&&!busy">
@@ -152,7 +166,7 @@ load()
       <small v-if="c.Hint" class="hint">{{c.Hint}}</small>
       </div>
       <span v-if="c.Current" class="selected push"><i></i>{{c.Status||'使用中'}}</span>
-      <button v-else-if="c.Action" class="switch push" :aria-label="c.Action" :class="{route:c.Action.includes('路由')}" :disabled="busy" @click="show('switch',c)">{{c.Action==='开启路由'?'切换':c.Action}}</button>
+      <button v-else-if="c.Action" class="switch push" :aria-label="c.Action" :class="{route:c.Action.includes('路由')}" :disabled="busy" @click="show('switch',c)">{{c.Action==='开启路由'?'切换':c.Action==='切换到聚合模式'?'设为默认':c.Action==='回到直连并使用'?'回到直连':c.Action}}</button>
     </div>
     <div v-if="c.lines.length" class="meters">
       <div v-for="(row,i) in c.lines" :key="i" class="meter" :class="{warning:row.warning}">

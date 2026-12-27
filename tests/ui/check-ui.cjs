@@ -38,6 +38,27 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
    await guest.evaluate(t=>location.hash='pair='+t,token)
    assert.equal(await replay,401)
  }finally{await visitor.close()}
+ const modes=page.locator('.modes')
+ const activeMode=()=>modes.locator('button:has(.mode)').innerText()
+ assert.match(await activeMode(),/直连/)
+ for(const [view,action] of [['路由','开始路由'],['聚合','切换到聚合模式'],['直连','回到直连并使用']]){
+  const previous=await activeMode()
+  await modes.getByText(view,{exact:true}).click()
+  const btn=page.getByRole('button',{name:action,exact:true})
+  await btn.waitFor({timeout:5000})
+  assert.equal(await activeMode(),previous)
+  await btn.click()
+  await page.getByText('取消',{exact:true}).click()
+  assert.equal(await activeMode(),previous)
+  await btn.click()
+  await page.locator('dialog .primary').click()
+  await page.waitForSelector('section.current')
+  assert((await activeMode()).includes(view))
+ }
+ await page.locator('header button').first().click()
+ await page.locator('header button').first().evaluate(el=>el.blur())
+ await page.waitForSelector('progress.activity',{state:'detached'})
+
  switches=0
  for(const [w,colorScheme] of [[375,'dark'],[320,'light'],[430,'light']]){
  await page.setViewportSize({width:w,height:640})
@@ -47,6 +68,7 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  }
  await page.getByRole('button',{name:/Claude Code/}).click()
  await page.getByText('DeepSeek',{exact:true}).waitFor()
+ assert.equal(await page.locator('.mode').count(),0)
  assert.equal(await page.locator('.meter').count(),4)
  assert.deepEqual(await page.locator('.tracks progress').evaluateAll(els=>els.map(e=>e.value)),[92,100,65,80,0])
  assert.equal(await page.locator('progress.warn:not(.exhausted)').count(),1)
@@ -73,6 +95,7 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
   await page.getByRole('button',{name:choice,exact:true}).click()
   await page.locator('section.current').filter({hasText:'OpenCode Go'}).waitFor({timeout:5000})
   assert.equal(await page.locator('.selected').innerText(),result)
+  assert.equal(await page.locator('.mode').innerText(),result==='路由中'?'路由':'直连')
   await page.locator('header button').first().click()
   await page.getByRole('button',{name:'开启路由'}).waitFor({timeout:5000})
  }

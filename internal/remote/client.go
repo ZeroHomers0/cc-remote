@@ -67,14 +67,14 @@ func Run() {
 			log.Fatal(e)
 		}
 		for _, a := range apps {
-			cs, err := b.List(a.ID)
+			cs, err := b.List(a.ID, "")
 			fmt.Printf("%s count=%d err=%v ", a.ID, len(cs), err)
 			for _, c := range cs {
 				fmt.Printf("[%s/%s/%s]", c.Status, c.Action, c.Hint)
 			}
 			fmt.Println()
 		}
-		cards, e := b.List("")
+		cards, e := b.List("", "")
 		if e != nil {
 			log.Fatal(e)
 		}

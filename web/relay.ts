@@ -3,7 +3,7 @@ const decode=(s:string)=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'
 const encode=(b:Uint8Array)=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
 const slot='cc-remote-v2'
 export class PairRequired extends Error {}
-export async function request(Op:string, args:{ID?:string,From?:string,App?:string,Action?:string}={}, invite?:string){
+export async function request(Op:string, args:{View?:string,Mode?:string,ID?:string,From?:string,App?:string,Action?:string}={}, invite?:string){
   const token=invite||localStorage.getItem(slot)
   if(!token||!/^[-_A-Za-z0-9]{43}\.[a-f0-9]{64}$/.test(token))throw new PairRequired('请在电脑上生成配对二维码')
   const [raw,ticket]=token.split('.')

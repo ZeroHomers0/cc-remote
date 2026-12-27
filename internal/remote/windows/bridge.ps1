@@ -1,6 +1,6 @@
-﻿$ErrorActionPreference='Stop'
+﻿param($request)
+$ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-$request=([Console]::In.ReadToEnd() | ConvertFrom-Json)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $A=[System.Windows.Automation.AutomationElement]
 $scope=[System.Windows.Automation.TreeScope]::Descendants
@@ -59,6 +59,39 @@ if(!(OnPage)){
   $nodes=Nodes
 }
 if(!(OnPage)){throw 'wrong page'}
+function Read-Tabs {
+  $tabs=@{}
+  $active='';$viewed=''
+  foreach($node in $nodes){
+    $caption=$node.Current.Name
+    if($caption -eq '拖拽排序'){break}
+    if($caption -notmatch '^(直连|路由|聚合)\s*(生效中)?$' -or $node.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button){continue}
+    $key=$Matches[1]
+    $toggle=$node.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if($Matches[2]){$active=$key}
+    if($toggle.Current.ToggleState -eq 'On'){$viewed=$key}
+    $tabs[$key]=$toggle
+  }
+  return @{tabs=$tabs;active=$active;view=$viewed}
+}
+$state=Read-Tabs
+if($request.target){
+  if($state.active -cne [string]$request.mode -or $state.view -cne [string]$request.view){throw 'mode changed'}
+}elseif($request.view -and $request.view -ne 'check' -and $state.view -ne $request.view){
+  if(!$state.tabs.ContainsKey($request.view)){throw 'unknown tab'}
+  $state.tabs[$request.view].Toggle()
+  Start-Sleep -Milliseconds 480
+  $nodes=Nodes
+  $state=Read-Tabs
+  if(!(OnPage) -or $state.view -ne $request.view){throw 'view changed'}
+}
+$mode=$state.active;$view=$state.view
+$modes=@('直连','路由','聚合'|Where-Object {$state.tabs.ContainsKey($_)})
+$enter=''
+if($mode -and $view -ne $mode){
+  if($view -eq '路由'){$enter='开始路由'}
+  if($view -eq '聚合'){$enter='切换到聚合模式'}
+}
 $names=@($nodes|ForEach-Object {$_.Current.Name})
 $starts=@(for($i=0;$i -lt $names.Count;$i++){if($names[$i] -eq '拖拽排序'){$i}})+@($names.Count)
 $forceDirect=$request.action -ceq '仍然直连切换'
@@ -108,9 +141,66 @@ for($j=0;$j -lt $starts.Count-1;$j++){
       if($request.target -and $name -ceq $request.target -and $requiredAction -ceq $action){$buttons+=$nodes[$k]}
     }
   }
-  $cards+=@{badges=@($badges|Select-Object -Unique);name=$name;current=[bool]$status;status=$status;action=$action;quota=[string]$quota;plan=[string]$plan;route=($slice -contains '需要路由')}
+  if($enter){$action=$enter;$status=''}
+  $cards+=@{view=$view;modes=$modes;mode=$mode;badges=@($badges|Select-Object -Unique);name=$name;current=[bool]$status;status=$status;action=$action;quota=[string]$quota;plan=[string]$plan;route=($slice -contains '需要路由')}
 }
-if($request.target){
+function Find-ModeDialog {
+  for($retry=0;$retry -lt 10;$retry++){
+    $dialogs=@($root.FindAll($scope,[System.Windows.Automation.PropertyCondition]::new($A::ControlTypeProperty,[System.Windows.Automation.ControlType]::Window)))
+    if($dialogs.Count){break}
+    Start-Sleep -Milliseconds 150
+  }
+  if($dialogs.Count -ne 1){throw 'missing mode dialog'}
+  $app=$labels[0]
+  $title=if($mode -eq '直连'){"让 $app 使用$($view)模式？"}else{"把 $app 从「$mode」切换到「$view」？"}
+  if($dialogs[0].Current.Name -cne $title){throw 'unexpected mode dialog'}
+  $dialogs[0].FindAll($scope,[System.Windows.Automation.Condition]::TrueCondition)
+}
+function Invoke-ModeButton($caption){
+  $choice=@(Find-ModeDialog|Where-Object {$_.Current.Name -ceq $caption -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled})
+  if($choice.Count -ne 1){throw 'missing mode button'}
+  Press $choice[0]
+}
+function Find-Picker {
+  $caption=if($view -eq '路由'){'路由到'}else{'默认供应商'}
+  $picks=@(Find-ModeDialog|Where-Object {$_.Current.Name -ceq $caption -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox})
+  if($picks.Count -ne 1){throw 'missing picker'}
+  return $picks[0]
+}
+if($enter -and $request.view -ne 'check'){
+  if($request.target -and ($request.action -cne $enter -or @($cards|Where-Object {$_.name -ceq $request.target}).Count -ne 1)){throw 'stale target'}
+  $cta=@($nodes|Where-Object {$_.Current.Name -ceq $enter -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled})
+  if($cta.Count -ne 1 -or ($nodes|Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window})){throw 'missing activation'}
+  Press $cta[0]
+  Start-Sleep -Milliseconds 400
+  $submitted=$false
+  try{
+    $pick=Find-Picker
+    $pick.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    Start-Sleep -Milliseconds 350
+    $options=@($root.FindAll($scope,[System.Windows.Automation.PropertyCondition]::new($A::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))|Where-Object {$_.Current.IsEnabled -and $_.GetSupportedPatterns().ProgrammaticName -contains 'SelectionItemPatternIdentifiers.Pattern'})
+    if(!$options.Count){throw 'missing options'}
+    $chosen=$null
+    foreach($card in $cards){
+      $hits=@($options|Where-Object {$_.Current.Name -ceq $card.name -or ($card.badges -contains '官方' -and $_.Current.Name -ceq "$($card.name)（官方）")})
+      if($hits.Count -ne 1){$card.action='';continue}
+      $candidate=$hits[0].Current.Name
+      if(@($cards|Where-Object {$_.name -ceq $candidate -or ($_.badges -contains '官方' -and "$($_.name)（官方）" -ceq $candidate)}).Count -ne 1){$card.action='';continue}
+      if($request.target -ceq $card.name){$chosen=$hits[0]}
+    }
+    $option=if($chosen){$chosen}else{$options[0]}
+    $value=$option.Current.Name
+    $option.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Start-Sleep -Milliseconds 400
+    if($request.target){
+      if(!$chosen -or (Find-Picker).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $value){throw 'wrong selection'}
+      Invoke-ModeButton $enter
+      $submitted=$true
+    }
+  }finally{
+    if(!$submitted){Invoke-ModeButton '取消';Start-Sleep -Milliseconds 220}
+  }
+}elseif($request.target){
   if($buttons.Count -ne 1 -or @($cards|Where-Object {$_.name -ceq $request.target}).Count -ne 1){throw 'ambiguous'}
   $now=@($cards|Where-Object current|ForEach-Object name|Sort-Object)
   $before=@($request.expected|Sort-Object)

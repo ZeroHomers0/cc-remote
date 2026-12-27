@@ -19,9 +19,9 @@ func TestCards(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	rows := []remote.VisibleCard{{Name: "C", Action: "切换", Quota: "5 小时剩余 100% 宽裕 每周 65% · 每月 80% 7h20m后重置"}, {Name: "A", Current: true, Quota: "5 小时剩余 80% 4h后重置 每周剩余 25%"}, {Name: "B (chris@example.com)", Quota: "5 小时剩余 60% 每周剩余 55%"}}
+	rows := []remote.VisibleCard{{Name: "C", Mode: "聚合", Action: "切换", Quota: "5 小时剩余 100% 宽裕 每周 65% · 每月 80% 7h20m后重置"}, {Name: "A", Current: true, Quota: "5 小时剩余 80% 4h后重置 每周剩余 25%"}, {Name: "B (chris@example.com)", Quota: "5 小时剩余 60% 每周剩余 55%"}}
 	cards, e := remote.MatchCards(dir, "codex", rows)
-	if e != nil || len(cards) != 3 || cards[0].Label != "C" || cards[2].Label != "B (chris@example.com)" || !cards[2].Official || cards[1].FiveReset != "4h后重置" {
+	if e != nil || len(cards) != 3 || cards[0].Mode != "聚合" || cards[0].Label != "C" || cards[2].Label != "B (chris@example.com)" || !cards[2].Official || cards[1].FiveReset != "4h后重置" {
 		t.Fatal(cards, e)
 	}
 	rows[2].Status = "使用中"
@@ -87,5 +87,27 @@ func TestModeChoice(t *testing.T) {
 	c.Status = "使用中"
 	if !c.Confirms("仍然直连切换") || c.Confirms("开启路由") {
 		t.Fatal("direct verification")
+	}
+}
+
+func TestModeActivation(t *testing.T) {
+	for _, x := range []struct{ view, action, status string }{{"路由", "开始路由", "路由中"}, {"聚合", "切换到聚合模式", "当前默认"}} {
+		c := remote.Card{Mode: "直连", View: x.view, Action: x.action}
+		if !c.Allows(x.action) {
+			t.Fatal("missing choice", x.view)
+		}
+		c.Current = true
+		c.Status = x.status
+		if c.Confirms(x.action) {
+			t.Fatal("inactive mode accepted")
+		}
+		c.Mode = x.view
+		if !c.Confirms(x.action) {
+			t.Fatal("activation not recognized")
+		}
+		c.Current = false
+		if c.Allows(x.action) {
+			t.Fatal("duplicate activation")
+		}
 	}
 }

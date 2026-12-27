@@ -106,3 +106,17 @@ button:focus-visible{outline:2px solid var(--outline);outline-offset:2px}
  .loading div{animation:fade 1.2s ease-in-out infinite alternate}
  @keyframes fade{to{opacity:.42}}
 }
+
+.title{flex-wrap:wrap}
+.mode{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;font-weight:600;color:var(--blue);padding:3px 8px;border-radius:7px;background:color-mix(in srgb,currentColor 9%,transparent)}
+.mode::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.mode[data-mode="路由"]{color:light-dark(#06726b,#70e5d6)}
+.mode[data-mode="聚合"]{color:light-dark(#733ac3,#c4a2ff)}
+
+.modes{display:flex;align-items:center;gap:4px;margin-top:8px;border-bottom:1px solid var(--line)}
+.modes button{flex:1 0 auto;background:none;color:var(--muted);font-size:14px;padding:0 6px;border-radius:0;border-bottom:2px solid transparent;gap:4px}
+.modes button[aria-pressed=true]{color:var(--text);border-color:var(--blue)}
+.modes .mode{padding:2px 5px;font-size:11px}
+.modes [data-mode="路由"] .mode{color:light-dark(#06726b,#70e5d6)}
+.modes [data-mode="聚合"] .mode{color:light-dark(#733ac3,#c4a2ff)}
+.preview-note{display:block;margin:-3px 0 12px;color:var(--sub)}

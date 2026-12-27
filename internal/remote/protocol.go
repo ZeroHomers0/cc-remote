@@ -17,8 +17,8 @@ func hash(s string) string { v := sha256.Sum256([]byte(s)); return hex.EncodeToS
 
 type Controller interface {
 	Apps() ([]Application, error)
-	List(string) ([]Card, error)
-	Change(string, string, string, string) ([]Card, error)
+	List(string, string) ([]Card, error)
+	Change(string, string, string, string, string, string) ([]Card, error)
 }
 type Service struct {
 	d      *sql.DB
@@ -38,8 +38,8 @@ type Packet struct {
 	Box string `json:"box"`
 }
 type Request struct {
-	Op, ID, From, App, Action string
-	At                        int64
+	Op, ID, From, App, Action, View, Mode string
+	At                                    int64
 }
 type Reply struct {
 	Key, Error string
@@ -160,9 +160,14 @@ func (s Service) Handle(p Packet) Packet {
 				if !valid {
 					r.App = r.Apps[0].ID
 				}
-				r.Cards, e = s.b.List(r.App)
+				switch a.View {
+				case "", "直连", "路由", "聚合":
+					r.Cards, e = s.b.List(r.App, a.View)
+				default:
+					e = ErrUnsafeState
+				}
 			} else if valid {
-				r.Cards, e = s.b.Change(a.App, a.ID, a.From, a.Action)
+				r.Cards, e = s.b.Change(a.App, a.ID, a.From, a.Action, a.View, a.Mode)
 			} else {
 				e = ErrUnsafeState
 			}

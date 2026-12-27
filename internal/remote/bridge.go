@@ -5,8 +5,6 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"os"
@@ -18,7 +16,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf16"
 
 	_ "modernc.org/sqlite"
 )
@@ -27,6 +24,9 @@ import (
 var automation string
 
 type Card struct {
+	View                                         string
+	Modes                                        []string
+	Mode                                         string `json:",omitempty"`
 	Badges                                       []string
 	Name                                         string `json:"-"`
 	ID, Label, Plan, Action, Status, Hint, Quota string
@@ -36,6 +36,9 @@ type Card struct {
 	FiveReset, WeekReset                         string
 }
 type VisibleCard struct {
+	View                              string
+	Modes                             []string
+	Mode                              string
 	Badges                            []string
 	Name, Plan, Quota, Action, Status string
 	Route                             bool
@@ -59,15 +62,12 @@ func quota(re *regexp.Regexp, s string) (int, string) {
 	return n, resetRE.FindString(m[2])
 }
 
-func ui(pid int, app Application, target, action string, expected []string) ([]VisibleCard, error) {
-	cmdline := "[Console]::InputEncoding=[Text.Encoding]::UTF8;" + strings.TrimPrefix(automation, "\ufeff")
-	var raw bytes.Buffer
-	binary.Write(&raw, binary.LittleEndian, utf16.Encode([]rune(cmdline)))
-	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+func ui(pid int, app Application, view, mode, target, action string, expected []string) ([]VisibleCard, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.StdEncoding.EncodeToString(raw.Bytes()))
+	cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", "[Console]::InputEncoding=[Text.Encoding]::UTF8; $data=[Console]::In.ReadToEnd()|ConvertFrom-Json; & ([scriptblock]::Create($data.script)) $data.request")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	request, _ := json.Marshal(map[string]any{"pid": pid, "labels": strings.Split(app.Tabs, "|"), "action": action, "target": target, "expected": expected})
+	request, _ := json.Marshal(map[string]any{"script": strings.TrimPrefix(automation, "\ufeff"), "request": map[string]any{"view": view, "mode": mode, "pid": pid, "labels": strings.Split(app.Tabs, "|"), "action": action, "target": target, "expected": expected}})
 	cmd.Stdin = bytes.NewReader(request)
 	out, e := cmd.Output()
 	var rows []VisibleCard
@@ -145,12 +145,12 @@ func (b Bridge) Selected(id string) (Application, error) {
 	return Application{}, errors.New("应用未启用或尚未配置供应商")
 }
 
-func (b Bridge) List(id string) ([]Card, error) {
+func (b Bridge) List(id, view string) ([]Card, error) {
 	app, e := b.Selected(id)
 	if e != nil {
 		return nil, e
 	}
-	rows, e := ui(b.pid, app, "", "", nil)
+	rows, e := ui(b.pid, app, view, "", "", "", nil)
 	if e != nil {
 		return nil, e
 	}
@@ -200,6 +200,7 @@ func MatchCards(dir, app string, rows []VisibleCard) ([]Card, error) {
 			if (r.Status == "使用中" && !current) || (r.Action == "切换" && current) {
 				return nil, ErrUnsafeState
 			}
+			c.Mode, c.View, c.Modes = r.Mode, r.View, r.Modes
 			c.Plan = r.Plan
 			for _, badge := range r.Badges {
 				if badge == "官方" {
@@ -241,6 +242,9 @@ func MatchCards(dir, app string, rows []VisibleCard) ([]Card, error) {
 }
 
 func (c Card) Allows(op string) bool {
+	if (op == "开始路由" && (c.View != "路由" || c.Mode == c.View)) || (op == "切换到聚合模式" && (c.View != "聚合" || c.Mode == c.View)) {
+		return false
+	}
 	if c.Current || c.Action == "" {
 		return false
 	}
@@ -255,6 +259,10 @@ func (c Card) Confirms(op string) bool {
 		return false
 	}
 	switch op {
+	case "切换到聚合模式":
+		return c.Mode == "聚合" && c.Status == "当前默认"
+	case "开始路由":
+		return c.Mode == "路由" && c.Status == "路由中"
 	case "开启路由", "路由到此":
 		return c.Status == "路由中"
 	case "仍然直连切换", "回到直连并使用":
@@ -263,12 +271,12 @@ func (c Card) Confirms(op string) bool {
 	return true
 }
 
-func (b Bridge) Change(appID, id, from, op string) ([]Card, error) {
+func (b Bridge) Change(appID, id, from, op, view, mode string) ([]Card, error) {
 	app, err := b.Selected(appID)
 	if err != nil {
 		return nil, err
 	}
-	cards, err := b.List(app.ID)
+	cards, err := b.List(app.ID, "check")
 	if err != nil {
 		return nil, err
 	}
@@ -281,19 +289,19 @@ func (b Bridge) Change(appID, id, from, op string) ([]Card, error) {
 			}
 			expected = append(expected, c.Name)
 		}
-		if c.ID == id && c.Allows(op) {
+		if c.ID == id && c.Mode == mode && c.View == view && c.Allows(op) {
 			target = c.Name
 		}
 	}
 	if target == "" || prior != from {
 		return nil, ErrUnsafeState
 	}
-	if _, err = ui(b.pid, app, target, op, expected); err != nil {
+	if _, err = ui(b.pid, app, view, mode, target, op, expected); err != nil {
 		return nil, err
 	}
 	for i := 0; i < 4; i++ {
 		time.Sleep(550 * time.Millisecond)
-		cards, err = b.List(app.ID)
+		cards, err = b.List(app.ID, "check")
 		if err == nil {
 			for _, c := range cards {
 				if c.ID == id && c.Confirms(op) {
