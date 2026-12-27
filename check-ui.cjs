@@ -57,6 +57,9 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  await page.getByRole('button',{name:/Claude Code/}).click()
  await page.getByText('DeepSeek',{exact:true}).waitFor()
  assert.equal(await page.locator('.meters').count(),0)
+ await page.getByRole('button',{name:'开启路由'}).click()
+ assert.match(await page.locator('dialog').innerText(),/本机代理/)
+ await page.getByText('取消',{exact:true}).click()
  await page.getByRole('button',{name:/Codex/}).click()
  await page.waitForSelector('.meter')
  switches=0

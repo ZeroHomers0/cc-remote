@@ -101,8 +101,8 @@ func main() {
 	if len(os.Args) > 1 {
 		mode = os.Args[1]
 	}
-	if mode == "" || mode == "setup" || mode == "remove" {
-		if err := setup(mode == "remove"); err != nil {
+	if mode == "" || mode == "setup" || mode == "remove" || mode == "purge" {
+		if err := setup(mode); err != nil {
 			log.Fatal(err)
 		}
 		return

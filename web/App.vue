@@ -60,6 +60,15 @@ async function install(){
   }
   show('install')
 }
+const confirmation=computed(()=>{
+ const name=active.value?.Label
+ switch(target.value?.Action){
+ case '开启路由':return 'CC Switch 将改写 '+name+' 的连接配置，请求会经过本机代理再转发给所选供应商。请保持 CC Switch 运行。'
+ case '路由到此':return name+' 的后续请求将通过本机代理转发给这个供应商。'
+ case '回到直连并使用':return name+' 将退出路由并恢复直连，请先结束当前任务。'
+ default:return '将更改电脑上的 '+name+' 配置，请先等当前任务完成。'
+ }
+})
 function resetText(s:string){
   return s.replace(/(\D)0(\d)/g,'$1$2').replace(/d/g,'天').replace(/h/g,'小时').replace(/m/g,'分').replace(/s/g,'秒')
 }
@@ -112,10 +121,10 @@ load()
       <strong>{{c.Label.split(' · ')[0]}}</strong>
       <span class="alias" v-if="c.Label.includes(' · ')">{{c.Label.split(' · ')[1]}}</span>
       <span v-if="c.Plan" class="plan">{{c.Plan}}</span>
-      <small v-if="c.Hint" class="hint">{{c.Hint}}</small>
+      <small v-if="c.Hint&&c.Action!=='开启路由'" class="hint">{{c.Hint}}</small>
       </div>
       <span v-if="c.Current" class="selected push"><i></i>{{c.Status||'使用中'}}</span>
-      <button v-else-if="c.Action" class="switch push" :disabled="busy" @click="show('switch',c)">{{c.Action}}</button>
+      <button v-else-if="c.Action" class="switch push" :class="{route:c.Action.includes('路由')}" :disabled="busy" @click="show('switch',c)">{{c.Action}}</button>
     </div>
     <div v-if="c.Five>=0||c.Week>=0" class="meters">
       <div v-for="row in rows" :key="row.key" class="meter" :class="{low:c[row.key]>=0&&c[row.key]<20,empty:c[row.key]===0}">
@@ -146,7 +155,7 @@ load()
         <p>如只提供快捷方式，也可将它固定到桌面。请使用已配对的浏览器。</p>
       </template>
       <template v-else>
-        <p>{{panel==='switch'?'将更改电脑上的 '+active?.Label+' 配置。'+(target?.Hint?target.Hint+'。':'')+'请先等当前任务完成。':'下次连接需要重新扫码。'}}</p>
+        <p>{{panel==='switch'?confirmation:'下次连接需要重新扫码。'}}</p>
         <div class="actions"><button @click="dialog?.close()">取消</button><button class="primary" :disabled="busy" @click="dialog?.close();run(panel)">{{panel==='switch'?'确认'+target?.Action:'解除配对'}}</button></div>
       </template>
     </div>

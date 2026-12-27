@@ -84,3 +84,4 @@ nav span{font-size:12px;font-weight:500;opacity:.87}
 section:has(.identity):not(:has(.meters)){padding-block:10px}
 .selected,.switch{flex-shrink:0}
 .loading div{background:var(--soft);height:68px;border-radius:14px;margin-bottom:12px}
+.switch.route{color:light-dark(#06726b,#70e5d6);background:light-dark(#e2f5f2,#153d3a)}

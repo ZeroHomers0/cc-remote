@@ -17,7 +17,7 @@ func (f *fake) apps() ([]application, error) {
 }
 func (f *fake) list(app string) ([]card, error) {
 	if app == "claude" {
-		return []card{{ID: "x", Label: "DeepSeek", Current: true, Five: -1, Week: -1}, {ID: "y", Label: "OpenCode Go", Action: "切换", Five: -1, Week: -1}}, nil
+		return []card{{ID: "x", Label: "DeepSeek", Current: true, Five: -1, Week: -1}, {ID: "y", Label: "OpenCode Go", Action: "开启路由", Hint: "需要路由", Five: -1, Week: -1}}, nil
 	}
 	return []card{
 		{ID: "a", Label: "账号 2", Current: !f.switched, Plan: "Plus", Five: 59, Week: 70, FiveReset: "4h07m后重置", WeekReset: "6d10h后重置"},

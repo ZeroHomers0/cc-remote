@@ -16,13 +16,15 @@ import (
 //go:embed install.ps1
 var installer string
 
-func setup(remove bool) error {
+func setup(mode string) error {
 	path, e := os.Executable()
 	if e != nil {
 		return e
 	}
 	arg := ""
-	if remove {
+	if mode == "purge" {
+		arg = " -Purge"
+	} else if mode == "remove" {
 		arg = " -Remove"
 	}
 	script := "try { & {\n" + strings.TrimPrefix(installer, "\ufeff") + "\n}" + arg + " } catch { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'CC Remote'); exit 1 }"

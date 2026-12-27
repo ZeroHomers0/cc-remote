@@ -1,4 +1,4 @@
-﻿param([switch]$Remove,[string]$SourceExe=$env:CC_SETUP_BINARY)
+﻿param([switch]$Purge,[switch]$Remove,[string]$SourceExe=$env:CC_SETUP_BINARY)
 $ErrorActionPreference='Stop'
 if(!$SourceExe){$SourceExe=Join-Path $PSScriptRoot "cc-remote.exe"}
 $dir=Join-Path $env:LOCALAPPDATA 'CCRemote'
@@ -8,15 +8,50 @@ $ws=New-Object -ComObject WScript.Shell
 function Stop-Companion {
   Get-Process cc-remote -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $agent} | ForEach-Object {Stop-Process -Id $_.Id -Force; $_.WaitForExit(3000) | Out-Null}
 }
+if($Purge){
+  Add-Type -AssemblyName System.Windows.Forms
+  if([Windows.Forms.MessageBox]::Show('将停止 CC Remote，恢复快捷方式，清除本机所有配对、连接密钥和日志。不会删除 CC Switch、供应商或云端 Worker。','卸载并清除本机数据','YesNo','Warning','Button2') -ne 'Yes'){return}
+  if([IO.Path]::GetFullPath($SourceExe) -eq $agent){throw '请从下载目录运行卸载，不能从安装目录清除自身。'}
+  $Remove=$true
+}
 if($Remove){
+  if(!(Test-Path -LiteralPath $dir)){return}
+  if((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw '无法清理重定向目录'}
+  for($i=0;$i -lt $links.Count;$i++){
+    if((Test-Path $links[$i]) -and $ws.CreateShortcut($links[$i]).TargetPath -eq $agent -and !(Test-Path "$dir\original-$i.lnk")){throw '缺少原始快捷方式备份，请先恢复 CC Switch 快捷方式'}
+  }
   for($i=0;$i -lt $links.Count;$i++){
     if((Test-Path "$dir\original-$i.lnk") -and $ws.CreateShortcut($links[$i]).TargetPath -eq $agent){
       Copy-Item -LiteralPath "$dir\original-$i.lnk" -Destination $links[$i] -Force
     }
   }
-  if(Test-Path $agent){Start-Process -FilePath $agent -ArgumentList 'revoke' -WindowStyle Hidden -Wait}
   Stop-Companion
+  if($Purge){
+    foreach($file in @('devices-v2.db','devices-v2.db-wal','devices-v2.db-shm','devices-v2.db-journal','worker.json','pair.png','ready.pid','status.log','original-0.lnk','original-1.lnk','cc-remote.exe','cc-remote.new.exe')){
+      $item=Join-Path $dir $file
+      if(Test-Path -LiteralPath $item -PathType Leaf){Remove-Item -LiteralPath $item -Force}
+    }
+    if(!(Get-ChildItem -LiteralPath $dir -Force)){[IO.Directory]::Delete($dir,$false)}
+    [void][Windows.Forms.MessageBox]::Show('CC Remote 已卸载。本机配对已失效，请在手机上清除站点数据。','CC Remote')
+  }elseif(Test-Path $agent){Start-Process -FilePath $agent -ArgumentList 'revoke' -WindowStyle Hidden -Wait}
   return
+}
+if((Test-Path "$dir\worker.json") -and $env:CC_SETUP_BINARY){
+  Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+  $menu=New-Object Windows.Forms.Form
+  $menu.Text='CC Remote · 已安装'
+  $menu.ClientSize=New-Object Drawing.Size(350,150)
+  $menu.StartPosition='CenterScreen'
+  $menu.FormBorderStyle='FixedDialog'
+  $menu.MaximizeBox=$false
+  foreach($option in @(@('重新配置连接',16,'OK'),@('卸载并清除本机数据',80,'No'))){
+    $btn=New-Object Windows.Forms.Button
+    $btn.Text=$option[0];$btn.SetBounds(18,$option[1],314,50)
+    $btn.DialogResult=$option[2];$menu.Controls.Add($btn)
+  }
+  $choice=$menu.ShowDialog()
+  if($choice -eq 'No'){Start-Process -FilePath $SourceExe -ArgumentList 'purge' -WindowStyle Hidden;return}
+  if($choice -ne 'OK'){return}
 }
 $hosts=@(Get-Process cc-switch -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path -Unique)
 if($hosts.Count -ne 1 -or !$hosts[0]){throw 'Start CC Switch first.'}

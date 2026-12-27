@@ -265,7 +265,7 @@ func (b bridge) change(appID, id, from, op string) ([]card, error) {
 		cards, err = b.list(app.ID)
 		if err == nil {
 			for _, c := range cards {
-				if c.ID == id && c.Current {
+				if c.ID == id && c.Current && ((op != "开启路由" && op != "路由到此") || c.Status == "路由中") && (op != "回到直连并使用" || c.Status == "使用中") {
 					return cards, nil
 				}
 			}

@@ -69,6 +69,7 @@ for($j=0;$j -lt $starts.Count-1;$j++){
     if($names[$k] -in @('切换','路由到此','回到直连并使用','添加','启用','设为默认') -and $nodes[$k].Current.IsEnabled){
       if($action){throw 'duplicate actions'}
       $action=$names[$k]
+      if($action -eq '切换' -and $slice -contains '需要路由'){$action='开启路由'}
       if($request.target -and $name -ceq $request.target -and $request.action -ceq $action){$buttons+=$nodes[$k]}
     }
   }
@@ -81,5 +82,30 @@ if($request.target){
   if($before.Count -ne $now.Count){throw 'stale'}
   for($j=0;$j -lt $now.Count;$j++){if($before[$j] -cne $now[$j]){throw 'changed'}}
   Press $buttons[0]
+  if($request.action -in @('开启路由','回到直连并使用')){
+    $title="$($request.target) 需要路由"
+    $confirm='开始路由并使用它'
+    $route=$request.action -eq '开启路由'
+    if(!$route){$confirm='回到直连'}
+    for($attempt=0;$attempt -lt 12;$attempt++){
+      Start-Sleep -Milliseconds 160
+      $all=Nodes
+      $dialogs=@($all|Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window})
+      if($dialogs.Count -eq 1){break}
+    }
+    if($dialogs.Count -ne 1){throw 'missing dialog'}
+    $dlg=$dialogs[0]
+    $inside=$dlg.FindAll($scope,[System.Windows.Automation.Condition]::TrueCondition)
+    $texts=@($inside|ForEach-Object {$_.Current.Name})
+    $app=$labels[0]
+    if($route){
+      if($dlg.Current.Name -cne $title -or !($texts|Where-Object {$_.EndsWith("直连切换过去，$app 会无法使用它。")})){throw 'wrong route'}
+    }else{
+      if($dlg.Current.Name -cne "把 $app 从「路由」切回直连？" -or $texts -cnotcontains "$app 会直接连接 $($request.target)，请求不再经过 CC Switch。"){throw 'wrong direct'}
+    }
+    $chosen=@($inside|Where-Object {$_.Current.Name -ceq $confirm -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled})
+    if($chosen.Count -ne 1){throw 'confirm unavailable'}
+    Press $chosen[0]
+  }
 }
 ConvertTo-Json -InputObject $cards -Compress
