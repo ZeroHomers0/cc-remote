@@ -57,11 +57,20 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  await page.getByRole('button',{name:/Claude Code/}).click()
  await page.getByText('DeepSeek',{exact:true}).waitFor()
  assert.equal(await page.locator('.meter').count(),4)
+ assert.deepEqual(await page.locator('.tracks progress').evaluateAll(els=>els.map(e=>e.value)),[92,100,65,80,0])
+ assert.equal(await page.locator('progress.warn:not(.exhausted)').count(),1)
+ assert.equal(await page.locator('progress.exhausted').count(),1)
+ assert.equal(await page.locator('progress[aria-label="每月剩余"]').count(),1)
+ for(const width of [320,375,430]){
+  await page.setViewportSize({width,height:710})
+  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+  if(width===375)await page.screenshot({path:process.env.TEMP+'/cc-quotas.png'})
+ }
  assert.equal(await page.locator('.meter .low').innerText(),'92%')
  assert.equal(await page.getByText('协议不同',{exact:true}).count(),1)
  assert.deepEqual(await page.locator('.meter b').allTextContents(),['92%','100%','65%','80%'])
  assert.equal(await page.locator('.warning').innerText(),'每月已用完')
- assert.match(await page.locator('.meter').nth(2).innerText(),/每周 65% · 每月 80%/)
+ assert.deepEqual(await page.locator('.split span').allTextContents(),['每周剩余 65%','每月剩余 80%'])
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
  switches=0
  await page.getByRole('button',{name:'开启路由'}).click()

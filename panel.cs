@@ -33,6 +33,7 @@ public sealed class RemotePanel : Form {
   readonly TextBox address=new TextBox(),secret=new TextBox();
   DateTime deadline;
   Label countdown;
+  ProgressBar life;
   PictureBox picture;
   string url;
   int mode=-1;
@@ -42,7 +43,7 @@ public sealed class RemotePanel : Form {
   public string Address {get{return address.Text;}}
   public string Secret {get{return secret.Text;}}
   void ClearPage(){
-    mode=-1;editing=false;page.Hide();secret.Clear();countdown=null;
+    mode=-1;editing=false;page.Hide();secret.Clear();countdown=null;life=null;
     if(picture!=null){picture.Image.Dispose();picture=null;}
     page.Controls.Remove(address);page.Controls.Remove(secret);
     while(page.Controls.Count>0)page.Controls[0].Dispose();
@@ -87,9 +88,11 @@ public sealed class RemotePanel : Form {
     }
   void Follow(){
     if(parent.HasExited){timer.Stop();Close();Application.ExitThread();return;}
+    if(first || Visible){
     bool ready=false;
     try{ready=System.IO.File.ReadAllText(System.IO.Path.Combine(dir,"ready.pid")).Trim()==parent.Id.ToString();}catch{}
     if(ready!=online){online=ready;Invalidate();}
+    }
     if(first && (DateTime.UtcNow-startup).TotalSeconds>30)first=false;
     if(first && online){
       first=false;LayoutMenu(Math.Max(1f,GetDpiForWindow(Handle)/96f));
@@ -99,6 +102,7 @@ public sealed class RemotePanel : Form {
     }
     if(countdown!=null){
       int seconds=(int)Math.Ceiling((deadline-DateTime.UtcNow).TotalSeconds);
+      life.Value=Math.Max(0,Math.Min(300,seconds));
       if(seconds<=0){Notice("二维码已过期","请返回并重新生成配对二维码。");}
       else countdown.Text="仅限一次 · "+(seconds/60)+":"+(seconds%60).ToString("00");
     }
@@ -176,6 +180,8 @@ public sealed class RemotePanel : Form {
     using(qr){picture.Image=new Bitmap(qr);}
     picture.SizeMode=PictureBoxSizeMode.Zoom;
     countdown=Add(new Label(),6,198,204,25,"仅限一次 · 5:00",12);
+    life=Add(new ProgressBar(),21,219,174,3,"",10);
+    life.Maximum=300;life.Value=300;
     countdown.TextAlign=ContentAlignment.MiddleCenter;deadline=DateTime.UtcNow.AddMinutes(5);
   }
   void Settings(){
