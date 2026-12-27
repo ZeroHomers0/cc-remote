@@ -3,17 +3,27 @@ import {computed,ref,shallowRef} from 'vue'
 type App={ID:string,Label:string,Count:number}
 const apps=ref<App[]>([]), selected=ref(localStorage.getItem('cc-app')||'codex')
 const active=computed(()=>apps.value.find(a=>a.ID===selected.value))
-type Card={Status?:string,Action?:string,Hint?:string,ID:string,Label:string,Plan:string,Current:boolean,Five:number,Week:number,FiveReset:string,WeekReset:string}
+type Card={Quota?:string,Official?:boolean,Status?:string,Action?:string,Hint?:string,ID:string,Label:string,Plan:string,Current:boolean,Five:number,Week:number,FiveReset:string,WeekReset:string}
 const cards=ref<Card[]>([]), busy=ref(false), error=ref(''), message=ref(''), paired=ref(false), updated=ref('')
 const current=computed(()=>cards.value.find(c=>c.Current))
-const best=computed(()=>cards.value[0])
-const sorted=computed(()=>[...cards.value].sort((a,b)=>Number(b.Current)-Number(a.Current)))
+const score=(c:Card)=>Math.min(c.Five,c.Week)
+const best=computed(()=>cards.value.filter(c=>c.Action==='切换'&&!c.Hint&&!c.Current&&score(c)>0&&!/用完|过期|到期|失效|每月/.test(c.Quota||'')).sort((a,b)=>score(b)-score(a))[0])
 const dialog=ref<HTMLDialogElement>(), target=ref<Card>()
 const needPair=ref(false),deviceCode=ref('')
-const rows=[
- {key:'Five',reset:'FiveReset',label:'5 \u5c0f\u65f6'},
- {key:'Week',reset:'WeekReset',label:'\u6bcf\u5468'}
-] as const
+function emailSuffix(name:string){
+ return name.match(/ \([^()\s]+@[^()\s]+\)$/)?.[0]||''
+}
+function quotaLines(c:Card){
+ const raw=c.Quota||[
+  c.Five>=0?'5 小时剩余 '+c.Five+'% '+c.FiveReset:'',
+  c.Week>=0?'每周剩余 '+c.Week+'% '+c.WeekReset:''
+ ].join('\n')
+ return raw.split(/\n|(?<!·)\s+(?=每[周月日年])/).map(line=>line.trim()).filter(Boolean).map(text=>{
+  const reset=text.match(/[\d天小时分钟秒dhms]+后重置$/)?.[0]||''
+  return {reset,warning:/用完|过期|到期|失效|不足|耗尽|失败/.test(text),
+    parts:text.slice(0,text.length-reset.length).trim().split(/(\d+(?:\.\d+)?%)/)}
+ })
+}
 import {request,PairRequired} from './relay'
 async function run(action:string,key?:string){
  if(busy.value)return
@@ -40,7 +50,7 @@ const installPrompt=shallowRef<InstallEvent>()
 const standalone=matchMedia('(display-mode: standalone)')
 const installed=ref(standalone.matches)
 const panel=ref<'switch'|'more'|'logout'|'install'>('more')
-const canRecommend=computed(()=>best.value?.Action==='切换' && !best.value.Hint && !best.value.Current && Math.min(best.value.Five,best.value.Week)>Math.max(0,Math.min(current.value?.Five??0,current.value?.Week??0)))
+const canRecommend=computed(()=>best.value&&current.value&&score(current.value)>=0&&score(best.value)>score(current.value))
 window.addEventListener('beforeinstallprompt',e=>{
   e.preventDefault()
   installPrompt.value=e as InstallEvent
@@ -69,9 +79,6 @@ const confirmation=computed(()=>{
  default:return '将更改电脑上的 '+name+' 配置，请先等当前任务完成。'
  }
 })
-function resetText(s:string){
-  return s.replace(/(\D)0(\d)/g,'$1$2').replace(/d/g,'天').replace(/h/g,'小时').replace(/m/g,'分').replace(/s/g,'秒')
-}
 function selectApp(app:App,event:Event){
  if(busy.value||selected.value===app.ID)return
  ;(event.currentTarget as HTMLElement).scrollIntoView({inline:'nearest',block:'nearest'})
@@ -115,26 +122,26 @@ load()
   </section>
   <p v-if="!busy&&paired&&!apps.length&&!error">暂无供应商。请在 CC Switch 中启用应用并配置供应商。</p>
   <div class="loading" v-if="busy&&!cards.length" aria-label="加载中"><div></div><div></div></div>
-  <section v-for="c in sorted" :key="c.ID" :class="{current:c.Current}">
+  <section v-for="c in cards" :key="c.ID" :class="{current:c.Current}">
     <div class="line">
       <div class="identity">
-      <strong>{{c.Label.split(' · ')[0]}}</strong>
-      <span class="alias" v-if="c.Label.includes(' · ')">{{c.Label.split(' · ')[1]}}</span>
+      <strong>{{c.Label.slice(0,c.Label.length-emailSuffix(c.Label).length)}}</strong>
+      <span v-if="c.Official" class="plan">官方</span>
       <span v-if="c.Plan" class="plan">{{c.Plan}}</span>
+      <small class="email" v-if="emailSuffix(c.Label)">{{emailSuffix(c.Label).trim()}}</small>
       <small v-if="c.Hint&&c.Action!=='开启路由'" class="hint">{{c.Hint}}</small>
       </div>
       <span v-if="c.Current" class="selected push"><i></i>{{c.Status||'使用中'}}</span>
       <button v-else-if="c.Action" class="switch push" :class="{route:c.Action.includes('路由')}" :disabled="busy" @click="show('switch',c)">{{c.Action}}</button>
     </div>
-    <div v-if="c.Five>=0||c.Week>=0" class="meters">
-      <div v-for="row in rows" :key="row.key" class="meter" :class="{low:c[row.key]>=0&&c[row.key]<20,empty:c[row.key]===0}">
-        <div class="line"><span>{{row.label}}剩余</span><b class="push">{{c[row.key]<0?'—':c[row.key]+'%'}}</b></div>
-        <div class="track"><div :style="{width:Math.max(c[row.key],0)+'%'}"></div></div>
-        <small>{{resetText(c[row.reset])||(c[row.key]===100?'额度已满':c[row.key]<0?'额度未知':'重置时间未知')}}</small>
+    <div v-if="c.Quota||c.Five>=0||c.Week>=0" class="meters">
+      <div v-for="(row,i) in quotaLines(c)" :key="i" class="meter" :class="{warning:row.warning}">
+        <span><template v-for="(part,j) in row.parts" :key="j"><b v-if="j%2" :class="{low:parseFloat(part)<20}">{{part}}</b><template v-else>{{part}}</template></template></span>
+        <small v-if="row.reset">{{row.reset}}</small>
       </div>
     </div>
   </section>
-  <button v-if="cards.length>2&&canRecommend" class="wide" :disabled="busy" @click="show('switch',best)">切换到最高额度 · {{best.Label.split(' · ')[0]}}</button>
+  <button v-if="cards.length>2&&canRecommend&&best" class="wide" :disabled="busy" @click="show('switch',best)">切换到更高额度 · {{best?.Label}}</button>
   <button v-if="!installed&&paired" class="install" @click="install">
     <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
     安装到主屏幕
@@ -147,8 +154,8 @@ load()
       </div>
       <template v-if="panel==='more'">
         <p v-if="paired">本机编号 · {{deviceCode}}</p>
-        <p>额度来自 CC Switch。当前供应商置顶，其余账号按两个周期中较低的剩余比例排序。</p>
-        <button v-if="canRecommend" class="wide" :disabled="busy" @click="show('switch',best)">切换到最高额度 · {{best.Label.split(' · ')[0]}}</button>
+        <p>额度来自 CC Switch。名称、顺序和用量跟随桌面卡片。</p>
+        <button v-if="canRecommend&&best" class="wide" :disabled="busy" @click="show('switch',best)">切换到更高额度 · {{best?.Label}}</button>
         <button v-if="paired" class="wide danger" :disabled="busy" @click="show('logout')">解除本机配对</button>
       </template>
       <template v-else-if="panel==='install'">

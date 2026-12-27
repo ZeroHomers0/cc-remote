@@ -70,7 +70,10 @@ for($j=0;$j -lt $starts.Count-1;$j++){
   $slice=$names[$start..$end]
   $name=$slice[0]
   if($slice -notcontains "编辑 $name"){continue}
-  $quota=($slice | Where-Object {$_ -match '小时剩余|每周剩余'} | Select-Object -First 1)
+  $quota=($slice | Where-Object {
+    $_ -cne $name -and $_ -match '^(?:\d+\s*小时|每[天日周月年]|今日|本[周月]|剩余|余额|积分|额度|套餐|订阅|已过期|已到期|已失效|已用完|查询失败|未查到|暂无额度|授权已|登录已|用量|限额)' -and
+    $_ -match '%|过期|到期|失效|用完|耗尽|余额|积分|不足|重置|失败|未查到|暂无额度|已用|剩余'
+  } | Select-Object -Unique) -join "`n"
   $plan=($slice | Where-Object {$_ -match '^(Plus|Pro|Free|Team|Business|Enterprise|Edu)$'} | Select-Object -First 1)
   $status=''
   $action=''

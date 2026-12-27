@@ -19,7 +19,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
 	"unicode/utf16"
 )
 
@@ -27,11 +26,12 @@ import (
 var automation string
 
 type card struct {
-	Name                                  string `json:"-"`
-	ID, Label, Plan, Action, Status, Hint string
-	Current                               bool
-	Five, Week                            int
-	FiveReset, WeekReset                  string
+	Name                                         string `json:"-"`
+	ID, Label, Plan, Action, Status, Hint, Quota string
+	Official                                     bool
+	Current                                      bool
+	Five, Week                                   int
+	FiveReset, WeekReset                         string
 }
 type visible struct {
 	Name, Plan, Quota, Action, Status string
@@ -40,8 +40,8 @@ type visible struct {
 }
 
 var unsafeState = errors.New("无法确认 CC Switch 当前应用和供应商状态，请检查是否有弹窗、重名卡片或界面版本变化")
-var fiveRE = regexp.MustCompile(`5\s*小时剩余\s*(\d+)%([^每]*)`)
-var weekRE = regexp.MustCompile(`每周剩余\s*(\d+)%([^每]*)`)
+var fiveRE = regexp.MustCompile(`5\s*小时剩余\s*(\d+)%([^每·]*)`)
+var weekRE = regexp.MustCompile(`每周(?:剩余)?\s*(\d+)%([^每·]*)`)
 var resetRE = regexp.MustCompile(`[0-9dhms天小时分钟]+后重置`)
 
 func quota(re *regexp.Regexp, s string) (int, string) {
@@ -54,12 +54,6 @@ func quota(re *regexp.Regexp, s string) (int, string) {
 		return -1, ""
 	}
 	return n, resetRE.FindString(m[2])
-}
-func rank(c card) int {
-	if c.Five < 0 || c.Week < 0 {
-		return -1
-	}
-	return min(c.Five, c.Week)
 }
 func ui(pid int, app application, target, action string, expected []string) ([]visible, error) {
 	cmdline := "[Console]::InputEncoding=[Text.Encoding]::UTF8;" + strings.TrimPrefix(automation, "\ufeff")
@@ -166,7 +160,10 @@ func match(dir, app string, rows []visible) ([]card, error) {
 	}
 	defer rs.Close()
 	var cards []card
-	official := 0
+	order := map[string]int{}
+	for i, r := range rows {
+		order[r.Name] = i
+	}
 	seen := map[string]bool{}
 	for rs.Next() {
 		var id, name, category string
@@ -176,25 +173,9 @@ func match(dir, app string, rows []visible) ([]card, error) {
 		}
 		seen[name] = true
 		c := card{Name: name, ID: hash(app + "\x00" + id)[:24], Label: name, Five: -1, Week: -1, Current: current}
-		if category == "official" {
-			official++
-		}
-		if app == "codex" && category == "official" {
-			c.Label = "账号 " + strconv.Itoa(official)
-		}
-		if sensitive.MatchString(name) || strings.Contains(name, "@") {
-			if c.Label == name {
-				c.Label = "供应商 " + strconv.Itoa(len(cards)+1)
-			}
-			if idx := strings.Index(name, "@"); idx > 0 {
-				prefix := strings.FieldsFunc(name[:idx], func(r rune) bool {
-					return !(unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._+-", r))
-				})
-				if len(prefix) > 0 {
-					v := []rune(prefix[len(prefix)-1])
-					c.Label += " · " + string(v[:min(2, len(v))]) + "•••"
-				}
-			}
+		c.Official = category == "official"
+		if sensitive.MatchString(name) {
+			c.Label = "供应商 " + strconv.Itoa(len(cards)+1)
 		}
 		found := false
 		for _, r := range rows {
@@ -218,8 +199,11 @@ func match(dir, app string, rows []visible) ([]card, error) {
 			if c.Action == "" && !c.Current && c.Hint == "" {
 				c.Hint = "请在电脑端操作"
 			}
-			c.Five, c.FiveReset = quota(fiveRE, r.Quota)
-			c.Week, c.WeekReset = quota(weekRE, r.Quota)
+			if len(r.Quota) <= 768 && !sensitive.MatchString(r.Quota) && !strings.Contains(r.Quota, "@") {
+				c.Quota = r.Quota
+			}
+			c.Five, c.FiveReset = quota(fiveRE, c.Quota)
+			c.Week, c.WeekReset = quota(weekRE, c.Quota)
 		}
 		if !found {
 			c.Hint = "未在卡片列表中找到"
@@ -229,7 +213,11 @@ func match(dir, app string, rows []visible) ([]card, error) {
 	if rs.Err() != nil || len(cards) == 0 {
 		return nil, unsafeState
 	}
-	sort.SliceStable(cards, func(i, j int) bool { return rank(cards[i]) > rank(cards[j]) })
+	sort.SliceStable(cards, func(i, j int) bool {
+		a, ok := order[cards[i].Name]
+		b, other := order[cards[j].Name]
+		return ok && (!other || a < b)
+	})
 	return cards, nil
 }
 func (b bridge) change(appID, id, from, op string) ([]card, error) {

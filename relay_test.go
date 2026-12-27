@@ -13,15 +13,15 @@ import (
 type fake struct{ switched bool }
 
 func (f *fake) apps() ([]application, error) {
-	return []application{{ID: "codex", Label: "Codex", Count: 2}, {ID: "claude", Label: "Claude Code", Count: 2}}, nil
+	return []application{{ID: "codex", Label: "Codex", Count: 2}, {ID: "claude", Label: "Claude Code", Count: 3}}, nil
 }
 func (f *fake) list(app string) ([]card, error) {
 	if app == "claude" {
-		return []card{{ID: "x", Label: "DeepSeek", Current: true, Five: -1, Week: -1}, {ID: "y", Label: "OpenCode Go", Action: "开启路由", Hint: "需要路由", Five: -1, Week: -1}}, nil
+		return []card{{ID: "x", Label: "DeepSeek", Current: true, Five: -1, Week: -1}, {ID: "y", Label: "OpenCode Go", Quota: "5 小时剩余 100% 宽裕 每周 65% · 每月 80% 7h20m后重置", Action: "开启路由", Hint: "需要路由", Five: -1, Week: -1}, {ID: "z", Label: "Command Code", Quota: "每月已用完", Five: -1, Week: -1}}, nil
 	}
 	return []card{
-		{ID: "a", Label: "账号 2", Current: !f.switched, Plan: "Plus", Five: 59, Week: 70, FiveReset: "4h07m后重置", WeekReset: "6d10h后重置"},
-		{ID: "b", Action: "切换", Label: "账号 1 · ch•••", Current: f.switched, Plan: "Plus", Five: 100, Week: 69, WeekReset: "6d09h后重置"},
+		{ID: "a", Official: true, Label: "OpenAI Official", Current: !f.switched, Plan: "Plus", Five: 59, Week: 70, FiveReset: "4h07m后重置", WeekReset: "6d10h后重置"},
+		{ID: "b", Action: "切换", Official: true, Label: "OpenAI Official (chris@example.com)", Current: f.switched, Plan: "Plus", Five: 100, Week: 69, WeekReset: "6d09h后重置"},
 	}, nil
 }
 func (f *fake) change(app, id, from, op string) ([]card, error) {

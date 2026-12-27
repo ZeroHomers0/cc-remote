@@ -19,7 +19,7 @@ func TestCards(t *testing.T) {
 	}
 	rows := []visible{{Name: "C", Action: "切换"}, {Name: "A", Current: true, Quota: "5 小时剩余 80% 4h后重置 每周剩余 25%"}, {Name: "B (chris@example.com)", Quota: "5 小时剩余 60% 每周剩余 55%"}}
 	cards, e := match(dir, "codex", rows)
-	if e != nil || len(cards) != 3 || cards[2].Label != "C" || cards[0].Label != "账号 2 · ch•••" || cards[1].FiveReset != "4h后重置" {
+	if e != nil || len(cards) != 3 || cards[0].Label != "C" || cards[2].Label != "B (chris@example.com)" || !cards[2].Official || cards[1].FiveReset != "4h后重置" {
 		t.Fatal(cards, e)
 	}
 	rows[2].Status = "使用中"
@@ -30,8 +30,8 @@ func TestCards(t *testing.T) {
 	if _, e = match(dir, "codex", append(rows[:1], rows[0])); e == nil {
 		t.Fatal("duplicate")
 	}
-	if rank(card{Five: -1, Week: 88}) != -1 {
-		t.Fatal("unknown")
+	if n, reset := quota(weekRE, "5 小时剩余 100% 宽裕 每周 65% · 每月 80% 7h20m后重置"); n != 65 || reset != "" {
+		t.Fatal(n, reset)
 	}
 }
 
