@@ -1,9 +1,10 @@
-package main
+package remote
 
 import (
-	"golang.org/x/sys/windows"
 	"strings"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 var exe string

@@ -1,14 +1,16 @@
-package main
+package desktop_test
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"cc-remote/internal/remote"
 )
 
 func TestCards(t *testing.T) {
 	dir := t.TempDir()
-	d, e := openStore(filepath.Join(dir, "cc-switch.db"))
+	d, e := remote.OpenStore(filepath.Join(dir, "cc-switch.db"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -17,27 +19,27 @@ func TestCards(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	rows := []visible{{Name: "C", Action: "切换"}, {Name: "A", Current: true, Quota: "5 小时剩余 80% 4h后重置 每周剩余 25%"}, {Name: "B (chris@example.com)", Quota: "5 小时剩余 60% 每周剩余 55%"}}
-	cards, e := match(dir, "codex", rows)
+	rows := []remote.VisibleCard{{Name: "C", Action: "切换", Quota: "5 小时剩余 100% 宽裕 每周 65% · 每月 80% 7h20m后重置"}, {Name: "A", Current: true, Quota: "5 小时剩余 80% 4h后重置 每周剩余 25%"}, {Name: "B (chris@example.com)", Quota: "5 小时剩余 60% 每周剩余 55%"}}
+	cards, e := remote.MatchCards(dir, "codex", rows)
 	if e != nil || len(cards) != 3 || cards[0].Label != "C" || cards[2].Label != "B (chris@example.com)" || !cards[2].Official || cards[1].FiveReset != "4h后重置" {
 		t.Fatal(cards, e)
 	}
 	rows[2].Status = "使用中"
 	rows[2].Current = true
-	if _, e = match(dir, "codex", rows); e == nil {
+	if _, e = remote.MatchCards(dir, "codex", rows); e == nil {
 		t.Fatal("stale")
 	}
-	if _, e = match(dir, "codex", append(rows[:1], rows[0])); e == nil {
+	if _, e = remote.MatchCards(dir, "codex", append(rows[:1], rows[0])); e == nil {
 		t.Fatal("duplicate")
 	}
-	if n, reset := quota(weekRE, "5 小时剩余 100% 宽裕 每周 65% · 每月 80% 7h20m后重置"); n != 65 || reset != "" {
-		t.Fatal(n, reset)
+	if cards[0].Week != 65 || cards[0].WeekReset != "" {
+		t.Fatal(cards[0].Week, cards[0].WeekReset)
 	}
 }
 
 func TestEnabledApplications(t *testing.T) {
 	dir := t.TempDir()
-	d, e := openStore(filepath.Join(dir, "cc-switch.db"))
+	d, e := remote.OpenStore(filepath.Join(dir, "cc-switch.db"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -49,41 +51,41 @@ func TestEnabledApplications(t *testing.T) {
 	if e = os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"visibleApps":{"claude":true,"codex":true,"gemini":false,"dsh":true}}`), 0600); e != nil {
 		t.Fatal(e)
 	}
-	b := bridge{dir: dir}
-	a, e := b.apps()
+	b := remote.NewBridge(0, dir)
+	a, e := b.Apps()
 	if e != nil || len(a) != 2 || a[0].ID != "codex" || a[1].ID != "claude" {
 		t.Fatal(a, e)
 	}
-	if _, e = b.selected("gemini"); e == nil {
+	if _, e = b.Selected("gemini"); e == nil {
 		t.Fatal("disabled app")
 	}
-	row := []visible{{Name: "A", Current: true, Status: "使用中"}}
-	c, e := match(dir, "codex", row)
+	row := []remote.VisibleCard{{Name: "A", Current: true, Status: "使用中"}}
+	c, e := remote.MatchCards(dir, "codex", row)
 	if e != nil {
 		t.Fatal(e)
 	}
-	x, e := match(dir, "claude", row)
+	x, e := remote.MatchCards(dir, "claude", row)
 	if e != nil || x[0].ID == c[0].ID {
 		t.Fatal("provider id not scoped")
 	}
 }
 
 func TestModeChoice(t *testing.T) {
-	c := card{Action: "开启路由", CanDirect: true}
-	if !c.allows("仍然直连切换") || !c.allows("开启路由") || c.allows("切换") {
+	c := remote.Card{Action: "开启路由", CanDirect: true}
+	if !c.Allows("仍然直连切换") || !c.Allows("开启路由") || c.Allows("切换") {
 		t.Fatal("invalid routing options")
 	}
 	c.CanDirect = false
-	if c.allows("仍然直连切换") {
+	if c.Allows("仍然直连切换") {
 		t.Fatal("route only")
 	}
 	c.Current = true
 	c.Status = "路由中"
-	if c.allows("开启路由") || c.confirms("仍然直连切换") || !c.confirms("开启路由") {
+	if c.Allows("开启路由") || c.Confirms("仍然直连切换") || !c.Confirms("开启路由") {
 		t.Fatal("route verification")
 	}
 	c.Status = "使用中"
-	if !c.confirms("仍然直连切换") || c.confirms("开启路由") {
+	if !c.Confirms("仍然直连切换") || c.Confirms("开启路由") {
 		t.Fatal("direct verification")
 	}
 }

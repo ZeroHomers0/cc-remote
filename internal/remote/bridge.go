@@ -1,4 +1,4 @@
-package main
+package remote
 
 import (
 	"bytes"
@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	_ "modernc.org/sqlite"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,12 +19,14 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf16"
+
+	_ "modernc.org/sqlite"
 )
 
-//go:embed bridge.ps1
+//go:embed windows/bridge.ps1
 var automation string
 
-type card struct {
+type Card struct {
 	Badges                                       []string
 	Name                                         string `json:"-"`
 	ID, Label, Plan, Action, Status, Hint, Quota string
@@ -34,14 +35,14 @@ type card struct {
 	Five, Week                                   int
 	FiveReset, WeekReset                         string
 }
-type visible struct {
+type VisibleCard struct {
 	Badges                            []string
 	Name, Plan, Quota, Action, Status string
 	Route                             bool
 	Current                           bool
 }
 
-var unsafeState = errors.New("无法确认 CC Switch 当前应用和供应商状态，请检查是否有弹窗、重名卡片或界面版本变化")
+var ErrUnsafeState = errors.New("无法确认 CC Switch 当前应用和供应商状态，请检查是否有弹窗、重名卡片或界面版本变化")
 var fiveRE = regexp.MustCompile(`5\s*小时剩余\s*(\d+)%([^每·]*)`)
 var weekRE = regexp.MustCompile(`每周(?:剩余)?\s*(\d+)%([^每·]*)`)
 var resetRE = regexp.MustCompile(`[0-9dhms天小时分钟]+后重置`)
@@ -57,7 +58,8 @@ func quota(re *regexp.Regexp, s string) (int, string) {
 	}
 	return n, resetRE.FindString(m[2])
 }
-func ui(pid int, app application, target, action string, expected []string) ([]visible, error) {
+
+func ui(pid int, app Application, target, action string, expected []string) ([]VisibleCard, error) {
 	cmdline := "[Console]::InputEncoding=[Text.Encoding]::UTF8;" + strings.TrimPrefix(automation, "\ufeff")
 	var raw bytes.Buffer
 	binary.Write(&raw, binary.LittleEndian, utf16.Encode([]rune(cmdline)))
@@ -68,19 +70,23 @@ func ui(pid int, app application, target, action string, expected []string) ([]v
 	request, _ := json.Marshal(map[string]any{"pid": pid, "labels": strings.Split(app.Tabs, "|"), "action": action, "target": target, "expected": expected})
 	cmd.Stdin = bytes.NewReader(request)
 	out, e := cmd.Output()
-	var rows []visible
+	var rows []VisibleCard
 	if e != nil || json.Unmarshal(out, &rows) != nil {
-		return nil, unsafeState
+		return nil, ErrUnsafeState
 	}
 	return rows, nil
 }
 
-type bridge struct {
+type Bridge struct {
 	pid int
 	dir string
 }
 
-type application struct {
+func NewBridge(pid int, dir string) Bridge {
+	return Bridge{pid: pid, dir: dir}
+}
+
+type Application struct {
 	ID, Label string
 	Count     int
 	Tabs      string `json:"-"`
@@ -93,27 +99,28 @@ var labels = map[string]string{
 func database(dir string) (*sql.DB, error) {
 	return sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(dir, "cc-switch.db"))+"?mode=ro")
 }
-func (b bridge) apps() ([]application, error) {
+
+func (b Bridge) Apps() ([]Application, error) {
 	data, e := os.ReadFile(filepath.Join(b.dir, "settings.json"))
 	var cfg struct{ VisibleApps map[string]bool }
 	if e != nil || json.Unmarshal(data, &cfg) != nil {
-		return nil, unsafeState
+		return nil, ErrUnsafeState
 	}
 	db, e := database(b.dir)
 	if e != nil {
-		return nil, unsafeState
+		return nil, ErrUnsafeState
 	}
 	defer db.Close()
 	rs, e := db.Query("SELECT app_type,count(*) FROM providers GROUP BY app_type ORDER BY app_type='codex' DESC,app_type")
 	if e != nil {
-		return nil, unsafeState
+		return nil, ErrUnsafeState
 	}
 	defer rs.Close()
-	apps := []application{}
+	apps := []Application{}
 	for rs.Next() {
-		var a application
+		var a Application
 		if rs.Scan(&a.ID, &a.Count) != nil {
-			return nil, unsafeState
+			return nil, ErrUnsafeState
 		}
 		if !cfg.VisibleApps[a.ID] || labels[a.ID] == "" {
 			continue
@@ -124,20 +131,22 @@ func (b bridge) apps() ([]application, error) {
 	}
 	return apps, rs.Err()
 }
-func (b bridge) selected(id string) (application, error) {
-	apps, e := b.apps()
+
+func (b Bridge) Selected(id string) (Application, error) {
+	apps, e := b.Apps()
 	if e != nil {
-		return application{}, e
+		return Application{}, e
 	}
 	for _, a := range apps {
 		if a.ID == id || id == "" {
 			return a, nil
 		}
 	}
-	return application{}, errors.New("应用未启用或尚未配置供应商")
+	return Application{}, errors.New("应用未启用或尚未配置供应商")
 }
-func (b bridge) list(id string) ([]card, error) {
-	app, e := b.selected(id)
+
+func (b Bridge) List(id string) ([]Card, error) {
+	app, e := b.Selected(id)
 	if e != nil {
 		return nil, e
 	}
@@ -145,23 +154,23 @@ func (b bridge) list(id string) ([]card, error) {
 	if e != nil {
 		return nil, e
 	}
-	return match(b.dir, app.ID, rows)
+	return MatchCards(b.dir, app.ID, rows)
 }
 
 var sensitive = regexp.MustCompile(`(?i)(https?://|sk-|[a-z0-9_-]{28,})`)
 
-func match(dir, app string, rows []visible) ([]card, error) {
+func MatchCards(dir, app string, rows []VisibleCard) ([]Card, error) {
 	db, e := database(dir)
 	if e != nil {
-		return nil, unsafeState
+		return nil, ErrUnsafeState
 	}
 	defer db.Close()
 	rs, e := db.Query("SELECT id,name,coalesce(category,''),is_current FROM providers WHERE app_type=? ORDER BY id", app)
 	if e != nil {
-		return nil, unsafeState
+		return nil, ErrUnsafeState
 	}
 	defer rs.Close()
-	var cards []card
+	var cards []Card
 	order := map[string]int{}
 	for i, r := range rows {
 		order[r.Name] = i
@@ -171,10 +180,10 @@ func match(dir, app string, rows []visible) ([]card, error) {
 		var id, name, category string
 		var current bool
 		if rs.Scan(&id, &name, &category, &current) != nil || name == "" || seen[name] {
-			return nil, unsafeState
+			return nil, ErrUnsafeState
 		}
 		seen[name] = true
-		c := card{Name: name, ID: hash(app + "\x00" + id)[:24], Label: name, Five: -1, Week: -1, Current: current}
+		c := Card{Name: name, ID: hash(app + "\x00" + id)[:24], Label: name, Five: -1, Week: -1, Current: current}
 		c.Official = category == "official"
 		if sensitive.MatchString(name) {
 			c.Label = "供应商 " + strconv.Itoa(len(cards)+1)
@@ -185,11 +194,11 @@ func match(dir, app string, rows []visible) ([]card, error) {
 				continue
 			}
 			if found {
-				return nil, unsafeState
+				return nil, ErrUnsafeState
 			}
 			found = true
 			if (r.Status == "使用中" && !current) || (r.Action == "切换" && current) {
-				return nil, unsafeState
+				return nil, ErrUnsafeState
 			}
 			c.Plan = r.Plan
 			for _, badge := range r.Badges {
@@ -221,7 +230,7 @@ func match(dir, app string, rows []visible) ([]card, error) {
 		cards = append(cards, c)
 	}
 	if rs.Err() != nil || len(cards) == 0 {
-		return nil, unsafeState
+		return nil, ErrUnsafeState
 	}
 	sort.SliceStable(cards, func(i, j int) bool {
 		a, ok := order[cards[i].Name]
@@ -230,7 +239,8 @@ func match(dir, app string, rows []visible) ([]card, error) {
 	})
 	return cards, nil
 }
-func (c card) allows(op string) bool {
+
+func (c Card) Allows(op string) bool {
 	if c.Current || c.Action == "" {
 		return false
 	}
@@ -239,7 +249,8 @@ func (c card) allows(op string) bool {
 	}
 	return op == c.Action
 }
-func (c card) confirms(op string) bool {
+
+func (c Card) Confirms(op string) bool {
 	if !c.Current {
 		return false
 	}
@@ -251,12 +262,13 @@ func (c card) confirms(op string) bool {
 	}
 	return true
 }
-func (b bridge) change(appID, id, from, op string) ([]card, error) {
-	app, err := b.selected(appID)
+
+func (b Bridge) Change(appID, id, from, op string) ([]Card, error) {
+	app, err := b.Selected(appID)
 	if err != nil {
 		return nil, err
 	}
-	cards, err := b.list(app.ID)
+	cards, err := b.List(app.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -269,22 +281,22 @@ func (b bridge) change(appID, id, from, op string) ([]card, error) {
 			}
 			expected = append(expected, c.Name)
 		}
-		if c.ID == id && c.allows(op) {
+		if c.ID == id && c.Allows(op) {
 			target = c.Name
 		}
 	}
 	if target == "" || prior != from {
-		return nil, unsafeState
+		return nil, ErrUnsafeState
 	}
 	if _, err = ui(b.pid, app, target, op, expected); err != nil {
 		return nil, err
 	}
 	for i := 0; i < 4; i++ {
 		time.Sleep(550 * time.Millisecond)
-		cards, err = b.list(app.ID)
+		cards, err = b.List(app.ID)
 		if err == nil {
 			for _, c := range cards {
-				if c.ID == id && c.confirms(op) {
+				if c.ID == id && c.Confirms(op) {
 					return cards, nil
 				}
 			}

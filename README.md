@@ -67,14 +67,28 @@ Start-Process $app -ArgumentList revoke -Wait
 
 [Windows build](https://github.com/ZeroHomers0/cc-remote/actions/workflows/build.yml) 在推送分支、向 main 提交 PR 或手动运行时执行测试和构建。在成功运行的 Artifacts 区域下载 Windows x64 程序和 SHA256 校验文件，保留 14 天。日常构建不发布正式版，也不会部署到 Cloudflare。普通用户请使用上方的正式版下载链接。
 
-Windows x64、Go 1.27、Node 24、Edge。项目根目录执行：
+### 项目结构
+
+| 目录 | 用途 |
+| --- | --- |
+| `cmd/cc-remote/` | Windows 程序入口 |
+| `internal/remote/` | 客户端、连接、存储、协议和供应商切换 |
+| `internal/remote/windows/` | 随客户端编译的 PowerShell 脚本与 C# 小窗 |
+| `web/`、`worker/` | 手机网页与 Cloudflare 中转服务 |
+| `scripts/` | 手动配对、生成图标等辅助工具 |
+| `tests/desktop/` | Go 单元测试、模拟供应商和本地测试主机 |
+| `tests/ui/` | Edge 端到端测试 |
+
+测试代码独立保存在仓库中，不随 Windows 程序或网页发布。运行 `npm test` 可单独检查 Go 逻辑，`npm run test:ui` 会启动本地 Worker 和模拟主机。
+
+Windows x64、Go 1.27、Node 24、Edge。项目根目录执行
 
 ```powershell
 npm ci
 npm run test:ui
 go test ./...
 go vet ./...
-go build -trimpath -ldflags "-H=windowsgui -s -w" -o CC-Remote.exe .
+go build -trimpath -ldflags "-H=windowsgui -s -w" -o CC-Remote.exe ./cmd/cc-remote
 ```
 
 仓库发布到 GitHub 后，推送形如 v2.0.0 的版本标签，Actions 会构建 EXE 并在 Release 说明里用实际仓库 URL 生成部署按钮。只分享源码和构建产物，绝不上传运行数据、配对图、密钥或 .dev.vars。

@@ -34,7 +34,7 @@ jobs:
       - name: Test pairing and phone UI in Edge
         run: npm run test:ui
       - name: Build Windows x64
-        run: go build -trimpath -ldflags="-H=windowsgui -s -w" -o CC-Remote.exe .
+        run: go build -trimpath -ldflags="-H=windowsgui -s -w" -o CC-Remote.exe ./cmd/cc-remote
       - name: Calculate SHA256
         shell: pwsh
         run: |

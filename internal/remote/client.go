@@ -1,14 +1,10 @@
-package main
+package remote
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/gorilla/websocket"
-	"github.com/skip2/go-qrcode"
-	"golang.org/x/sys/windows"
 	"log"
-	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -16,6 +12,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/skip2/go-qrcode"
+	"golang.org/x/sys/windows"
 )
 
 type config struct {
@@ -23,72 +22,7 @@ type config struct {
 	Protected []byte
 }
 
-func connect(ctx context.Context, endpoint string, s service, ready func()) error {
-	h := http.Header{"Authorization": []string{"Bearer " + s.secret}}
-	dial := *websocket.DefaultDialer
-	dial.HandshakeTimeout = 12 * time.Second
-	c, res, err := dial.DialContext(ctx, endpoint, h)
-	if err != nil {
-		if res != nil {
-			return fmt.Errorf("worker HTTP %d", res.StatusCode)
-		}
-		return err
-	}
-	defer c.Close()
-	stop := context.AfterFunc(ctx, func() { c.Close() })
-	defer stop()
-	c.SetReadLimit(8192)
-	ready()
-	done := make(chan struct{})
-	defer close(done)
-	incoming := make(chan packet, 1)
-	go func() {
-		defer close(incoming)
-		for {
-			c.SetReadDeadline(time.Now().Add(85 * time.Second))
-			_, raw, err := c.ReadMessage()
-			if err != nil {
-				return
-			}
-			if string(raw) == "pong" {
-				continue
-			}
-			var p packet
-			if json.Unmarshal(raw, &p) != nil || len(p.ID) != 36 {
-				return
-			}
-			select {
-			case incoming <- p:
-			case <-done:
-				return
-			}
-		}
-	}()
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-			c.SetWriteDeadline(time.Now().Add(6 * time.Second))
-			if err = c.WriteMessage(websocket.TextMessage, []byte("ping")); err != nil {
-				return err
-			}
-		case p, ok := <-incoming:
-			if !ok {
-				return fmt.Errorf("connection closed")
-			}
-			response := s.handle(p)
-			c.SetWriteDeadline(time.Now().Add(6 * time.Second))
-			if err = c.WriteJSON(response); err != nil {
-				return err
-			}
-		}
-	}
-}
-
-func main() {
+func Run() {
 	home, _ := os.UserHomeDir()
 	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "CCRemote")
 	os.MkdirAll(dir, 0700)
@@ -126,21 +60,21 @@ func main() {
 			time.Sleep(250 * time.Millisecond)
 		}
 	}
-	b := bridge{find(), filepath.Join(home, ".cc-switch")}
+	b := NewBridge(find(), filepath.Join(home, ".cc-switch"))
 	if mode == "check" {
-		apps, e := b.apps()
+		apps, e := b.Apps()
 		if e != nil {
 			log.Fatal(e)
 		}
 		for _, a := range apps {
-			cs, err := b.list(a.ID)
+			cs, err := b.List(a.ID)
 			fmt.Printf("%s count=%d err=%v ", a.ID, len(cs), err)
 			for _, c := range cs {
 				fmt.Printf("[%s/%s/%s]", c.Status, c.Action, c.Hint)
 			}
 			fmt.Println()
 		}
-		cards, e := b.list("")
+		cards, e := b.List("")
 		if e != nil {
 			log.Fatal(e)
 		}
@@ -151,7 +85,7 @@ func main() {
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" {
 		log.Fatal("invalid Worker URL")
 	}
-	d, e := openStore(filepath.Join(dir, "devices-v2.db"))
+	d, e := OpenStore(filepath.Join(dir, "devices-v2.db"))
 	if e != nil {
 		log.Fatal(e)
 	}
@@ -202,9 +136,9 @@ func main() {
 	if e != nil || !regexp.MustCompile("^[!-~]{32,128}$").Match(key) {
 		log.Fatal("invalid relay key")
 	}
-	s := service{d, string(key), b}
+	s := NewService(d, string(key), b)
 	if mode == "pair" {
-		token, e := s.issue()
+		token, e := s.Issue()
 		if e != nil {
 			log.Fatal(e)
 		}
@@ -234,7 +168,7 @@ func main() {
 	u.Path = "/api/host"
 	backoff := time.Second
 	for ctx.Err() == nil {
-		err := connect(ctx, u.String(), s, func() {
+		err := Connect(ctx, u.String(), s, func() {
 			backoff = time.Second
 			log.Print("worker connected")
 			os.WriteFile(filepath.Join(dir, "ready.pid"), []byte(fmt.Sprint(os.Getpid())), 0600)

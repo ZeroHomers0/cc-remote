@@ -1,4 +1,4 @@
-package main
+package remote
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 	"unicode/utf16"
 )
 
-//go:embed install.ps1
+//go:embed windows/install.ps1
 var installer string
 
 func setup(mode string) error {
@@ -40,10 +40,10 @@ func setup(mode string) error {
 	return cmd.Run()
 }
 
-//go:embed panel.cs
+//go:embed windows/panel.cs
 var panelCode string
 
-//go:embed panel.ps1
+//go:embed windows/panel.ps1
 var panelScript string
 
 func watchPanel(pid int, url string) {

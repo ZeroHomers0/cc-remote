@@ -4,7 +4,8 @@
   "scripts": {
     "test": "go test ./...",
     "build": "vue-tsc --noEmit && vite build",
-    "test:ui": "npm run build && node check-ui.cjs",
+    "test:ui": "npm run build && node tests/ui/check-ui.cjs",
+    "icons": "node scripts/generate-icons.cjs",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev"
   },

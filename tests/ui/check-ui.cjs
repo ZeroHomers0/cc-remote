@@ -3,15 +3,6 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
  const page=await browser.newPage({viewport:{width:512,height:512},isMobile:true,hasTouch:true})
- if(process.argv.includes('--icons')){
- for(const [name,n,pad] of [['icon192',192,0],['icon512',512,0],['maskable',512,14]]){
- await page.setViewportSize({width:n,height:n})
- await page.setContent(`<meta name="viewport" content="width=device-width"><style>body{margin:0}</style><svg viewBox="0 0 100 100" width="${n}" height="${n}"><rect width="100" height="100" rx="${pad?0:23}" fill="#f97316"/><g transform="translate(${pad} ${pad}) scale(${1-pad/50})" fill="none" stroke="white" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 36H78L64 22M79 64H22L36 78"/></g></svg>`)
- await page.screenshot({path:'web/public/'+name+'.png',omitBackground:true})
- }
- return
- }
-
  const {spawn,execFileSync}=require("node:child_process")
  const key=require("node:crypto").randomBytes(32).toString("hex")
  const mf=await require("wrangler").unstable_dev("worker/index.mjs",{ip:"127.0.0.1",port:0,vars:{RELAY_SECRET:key},logLevel:'error',experimental:{disableExperimentalWarning:true}})
@@ -21,7 +12,7 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  assert(origin.startsWith('http://127.0.0.1:'))
  const host=origin.replace('http:','ws:')+'/api/host'
  const bin=require('node:path').join(process.env.TEMP,'cc-test-host-'+process.pid+'.exe')
- execFileSync('go',['test','-c','-o',bin,'.'])
+ execFileSync('go',['test','-c','-o',bin,'./tests/desktop'])
  proc=spawn(bin,['-test.run=TestLocalHost','-test.v'],{env:{...process.env,CC_TEST_SOCKET:host,CC_TEST_KEY:key}})
  proc.on('exit',()=>fs.rmSync(bin,{force:true}))
  const token=await new Promise((resolve,reject)=>{
