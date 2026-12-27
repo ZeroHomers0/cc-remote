@@ -67,3 +67,23 @@ func TestEnabledApplications(t *testing.T) {
 		t.Fatal("provider id not scoped")
 	}
 }
+
+func TestModeChoice(t *testing.T) {
+	c := card{Action: "开启路由", CanDirect: true}
+	if !c.allows("仍然直连切换") || !c.allows("开启路由") || c.allows("切换") {
+		t.Fatal("invalid routing options")
+	}
+	c.CanDirect = false
+	if c.allows("仍然直连切换") {
+		t.Fatal("route only")
+	}
+	c.Current = true
+	c.Status = "路由中"
+	if c.allows("开启路由") || c.confirms("仍然直连切换") || !c.confirms("开启路由") {
+		t.Fatal("route verification")
+	}
+	c.Status = "使用中"
+	if !c.confirms("仍然直连切换") || c.confirms("开启路由") {
+		t.Fatal("direct verification")
+	}
+}

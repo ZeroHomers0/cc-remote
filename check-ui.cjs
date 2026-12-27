@@ -61,9 +61,19 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  assert.equal(await page.locator('.warning').innerText(),'每月已用完')
  assert.match(await page.locator('.meter').nth(1).innerText(),/每周 65% · 每月 80%/)
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+ switches=0
  await page.getByRole('button',{name:'开启路由'}).click()
  assert.match(await page.locator('dialog').innerText(),/本机代理/)
  await page.getByText('取消',{exact:true}).click()
+ assert.equal(switches,0)
+ for(const [choice,result] of [['仍然直连切换','使用中'],['开始路由并使用它','路由中']]){
+  await page.getByRole('button',{name:'开启路由'}).click()
+  await page.getByRole('button',{name:choice,exact:true}).click()
+  await page.locator('section.current').filter({hasText:'OpenCode Go'}).waitFor({timeout:5000})
+  assert.equal(await page.locator('.selected').innerText(),result)
+  await page.locator('header button').first().click()
+  await page.getByRole('button',{name:'开启路由'}).waitFor({timeout:5000})
+ }
  await page.getByRole('button',{name:/Codex/}).click()
  await page.waitForSelector('.meter')
  switches=0

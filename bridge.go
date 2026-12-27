@@ -28,7 +28,7 @@ var automation string
 type card struct {
 	Name                                         string `json:"-"`
 	ID, Label, Plan, Action, Status, Hint, Quota string
-	Official                                     bool
+	Official, CanDirect                          bool
 	Current                                      bool
 	Five, Week                                   int
 	FiveReset, WeekReset                         string
@@ -195,6 +195,7 @@ func match(dir, app string, rows []visible) ([]card, error) {
 			c.Action = r.Action
 			if r.Route {
 				c.Hint = "需要路由"
+				c.CanDirect = app != "claude-desktop" && r.Action == "开启路由" && !r.Current
 			}
 			if c.Action == "" && !c.Current && c.Hint == "" {
 				c.Hint = "请在电脑端操作"
@@ -220,6 +221,27 @@ func match(dir, app string, rows []visible) ([]card, error) {
 	})
 	return cards, nil
 }
+func (c card) allows(op string) bool {
+	if c.Current || c.Action == "" {
+		return false
+	}
+	if op == "仍然直连切换" {
+		return c.CanDirect && c.Action == "开启路由"
+	}
+	return op == c.Action
+}
+func (c card) confirms(op string) bool {
+	if !c.Current {
+		return false
+	}
+	switch op {
+	case "开启路由", "路由到此":
+		return c.Status == "路由中"
+	case "仍然直连切换", "回到直连并使用":
+		return c.Status == "使用中"
+	}
+	return true
+}
 func (b bridge) change(appID, id, from, op string) ([]card, error) {
 	app, err := b.selected(appID)
 	if err != nil {
@@ -238,7 +260,7 @@ func (b bridge) change(appID, id, from, op string) ([]card, error) {
 			}
 			expected = append(expected, c.Name)
 		}
-		if !c.Current && c.ID == id && c.Action != "" && op == c.Action {
+		if c.ID == id && c.allows(op) {
 			target = c.Name
 		}
 	}
@@ -253,7 +275,7 @@ func (b bridge) change(appID, id, from, op string) ([]card, error) {
 		cards, err = b.list(app.ID)
 		if err == nil {
 			for _, c := range cards {
-				if c.ID == id && c.Current && ((op != "开启路由" && op != "路由到此") || c.Status == "路由中") && (op != "回到直连并使用" || c.Status == "使用中") {
+				if c.ID == id && c.confirms(op) {
 					return cards, nil
 				}
 			}

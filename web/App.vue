@@ -3,7 +3,7 @@ import {computed,ref,shallowRef} from 'vue'
 type App={ID:string,Label:string,Count:number}
 const apps=ref<App[]>([]), selected=ref(localStorage.getItem('cc-app')||'codex')
 const active=computed(()=>apps.value.find(a=>a.ID===selected.value))
-type Card={Quota?:string,Official?:boolean,Status?:string,Action?:string,Hint?:string,ID:string,Label:string,Plan:string,Current:boolean,Five:number,Week:number,FiveReset:string,WeekReset:string}
+type Card={CanDirect?:boolean,Quota?:string,Official?:boolean,Status?:string,Action?:string,Hint?:string,ID:string,Label:string,Plan:string,Current:boolean,Five:number,Week:number,FiveReset:string,WeekReset:string}
 const cards=ref<Card[]>([]), busy=ref(false), error=ref(''), message=ref(''), paired=ref(false), updated=ref('')
 const current=computed(()=>cards.value.find(c=>c.Current))
 const score=(c:Card)=>Math.min(c.Five,c.Week)
@@ -25,14 +25,14 @@ function quotaLines(c:Card){
  })
 }
 import {request,PairRequired} from './relay'
-async function run(action:string,key?:string){
+async function run(action:string,key?:string,choice?:string){
  if(busy.value)return
  busy.value=true;error.value='';message.value=''
  try{
   if(action==='logout'){await request('logout');paired.value=false;needPair.value=true;cards.value=[];apps.value=[];return}
   if(key)await request('pair',{},key)
   const change=action==='switch'
-  const result=change?await request('switch',{App:selected.value,Action:target.value?.Action,ID:target.value?.ID,From:current.value?.ID}):await request('cards',{App:selected.value})
+  const result=change?await request('switch',{App:selected.value,Action:choice??target.value?.Action,ID:target.value?.ID,From:current.value?.ID}):await request('cards',{App:selected.value})
   apps.value=result.Apps??[{ID:'codex',Label:'Codex',Count:result.Cards?.length||0}]
   selected.value=result.App||'codex'
   localStorage.setItem('cc-app',selected.value)
@@ -41,7 +41,7 @@ async function run(action:string,key?:string){
   if(!result.Apps)throw Error('请更新电脑端 CC Remote 后再切换供应商')
   deviceCode.value=result.DeviceCode;paired.value=true;needPair.value=false
   updated.value=new Date().toLocaleTimeString('zh-CN',{hour12:false})
-  if(change)message.value=active.value?.Label+' 已更新。现有会话可能需要重启客户端。'
+  if(change)message.value=choice==='仍然直连切换'?'已直连切换。该供应商需要路由，当前可能无法使用。':active.value?.Label+' 已更新。现有会话可能需要重启客户端。'
  }catch(e){if(e instanceof PairRequired){needPair.value=true;paired.value=false;cards.value=[];apps.value=[]};error.value=e instanceof TypeError?'无法连接，请检查电脑和网络状态':String((e as Error).message);if(action==='switch')cards.value=[]}
  finally{busy.value=false}
 }
@@ -73,9 +73,9 @@ async function install(){
 const confirmation=computed(()=>{
  const name=active.value?.Label
  switch(target.value?.Action){
- case '开启路由':return 'CC Switch 将改写 '+name+' 的连接配置，请求会经过本机代理再转发给所选供应商。请保持 CC Switch 运行。'
+ case '开启路由':return '直连切换过去，'+name+' 会无法使用它。开始路由会改写连接配置，请求经本机代理转发，请保持 CC Switch 运行。'
  case '路由到此':return name+' 的后续请求将通过本机代理转发给这个供应商。'
- case '回到直连并使用':return name+' 将退出路由并恢复直连，请先结束当前任务。'
+ case '回到直连并使用':return name+' 将退出路由或聚合并恢复直连。聚合模型将不再可用，请先结束当前任务。'
  default:return '将更改电脑上的 '+name+' 配置，请先等当前任务完成。'
  }
 })
@@ -149,7 +149,7 @@ load()
   <dialog ref="dialog" aria-labelledby="heading" @click.self="dialog?.close()">
     <div class="content">
       <div class="line">
-        <strong id="heading">{{({switch:target?.Action+' · '+target?.Label+'？',logout:'解除本机配对？',more:'更多操作',install:'安装到主屏幕'})[panel]}}</strong>
+        <strong id="heading">{{({switch:target?.Action==='开启路由'?target.Label+' 需要路由':target?.Action+' · '+target?.Label+'？',logout:'解除本机配对？',more:'更多操作',install:'安装到主屏幕'})[panel]}}</strong>
         <button class="icon push" aria-label="关闭" @click="dialog?.close()"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
       </div>
       <template v-if="panel==='more'">
@@ -164,7 +164,12 @@ load()
       </template>
       <template v-else>
         <p>{{panel==='switch'?confirmation:'下次连接需要重新扫码。'}}</p>
-        <div class="actions"><button @click="dialog?.close()">取消</button><button class="primary" :disabled="busy" @click="dialog?.close();run(panel)">{{panel==='switch'?'确认'+target?.Action:'解除配对'}}</button></div>
+        <div v-if="panel==='switch'&&target?.Action==='开启路由'" class="choices">
+          <button autofocus @click="dialog?.close()">取消</button>
+          <button v-if="target.CanDirect" :disabled="busy" @click="dialog?.close();run('switch',undefined,'仍然直连切换')">仍然直连切换</button>
+          <button class="primary" :disabled="busy" @click="dialog?.close();run('switch')">开始路由并使用它</button>
+        </div>
+        <div v-else class="actions"><button @click="dialog?.close()">取消</button><button class="primary" :disabled="busy" @click="dialog?.close();run(panel)">{{panel==='switch'?'确认'+target?.Action:'解除配对'}}</button></div>
       </template>
     </div>
   </dialog>

@@ -61,6 +61,12 @@ if(!(OnPage)){
 if(!(OnPage)){throw 'wrong page'}
 $names=@($nodes|ForEach-Object {$_.Current.Name})
 $starts=@(for($i=0;$i -lt $names.Count;$i++){if($names[$i] -eq '拖拽排序'){$i}})+@($names.Count)
+$forceDirect=$request.action -ceq '仍然直连切换'
+$requiredAction=$request.action
+if($forceDirect){
+  if($labels -contains 'Claude Desktop'){throw 'direct unavailable'}
+  $requiredAction='开启路由'
+}
 $cards=@()
 $buttons=@()
 for($j=0;$j -lt $starts.Count-1;$j++){
@@ -85,7 +91,7 @@ for($j=0;$j -lt $starts.Count-1;$j++){
       if($action){throw 'duplicate actions'}
       $action=$names[$k]
       if($action -eq '切换' -and $slice -contains '需要路由'){$action='开启路由'}
-      if($request.target -and $name -ceq $request.target -and $request.action -ceq $action){$buttons+=$nodes[$k]}
+      if($request.target -and $name -ceq $request.target -and $requiredAction -ceq $action){$buttons+=$nodes[$k]}
     }
   }
   $cards+=@{name=$name;current=[bool]$status;status=$status;action=$action;quota=[string]$quota;plan=[string]$plan;route=($slice -contains '需要路由')}
@@ -96,11 +102,13 @@ if($request.target){
   $before=@($request.expected|Sort-Object)
   if($before.Count -ne $now.Count){throw 'stale'}
   for($j=0;$j -lt $now.Count;$j++){if($before[$j] -cne $now[$j]){throw 'changed'}}
+  if($nodes|Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window}){throw 'existing dialog'}
   Press $buttons[0]
-  if($request.action -in @('开启路由','回到直连并使用')){
+  if($requiredAction -in @('开启路由','回到直连并使用')){
     $title="$($request.target) 需要路由"
     $confirm='开始路由并使用它'
-    $route=$request.action -eq '开启路由'
+    $route=$requiredAction -eq '开启路由'
+    if($forceDirect){$confirm='仍然直连切换'}
     if(!$route){$confirm='回到直连'}
     for($attempt=0;$attempt -lt 12;$attempt++){
       Start-Sleep -Milliseconds 160
@@ -112,12 +120,15 @@ if($request.target){
     $dlg=$dialogs[0]
     $inside=$dlg.FindAll($scope,[System.Windows.Automation.Condition]::TrueCondition)
     $texts=@($inside|ForEach-Object {$_.Current.Name})
-    $app=$labels[0]
-    if($route){
-      if($dlg.Current.Name -cne $title -or !($texts|Where-Object {$_.EndsWith("直连切换过去，$app 会无法使用它。")})){throw 'wrong route'}
-    }else{
-      if($dlg.Current.Name -cne "把 $app 从「路由」切回直连？" -or $texts -cnotcontains "$app 会直接连接 $($request.target)，请求不再经过 CC Switch。"){throw 'wrong direct'}
+    $matched=$false
+    foreach($app in $labels){
+      if($route){
+        if($dlg.Current.Name -ceq $title -and ($texts|Where-Object {$_.StartsWith("$($request.target)：") -and $_.EndsWith("直连切换过去，$app 会无法使用它。")})){$matched=$true}
+      }elseif($dlg.Current.Name -cin @("把 $app 从「路由」切回直连？","把 $app 从「聚合」切回直连？") -and $texts -ccontains "$app 会直接连接 $($request.target)，请求不再经过 CC Switch。"){
+        $matched=$true
+      }
     }
+    if(!$matched){throw 'unexpected dialog'}
     $chosen=@($inside|Where-Object {$_.Current.Name -ceq $confirm -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled})
     if($chosen.Count -ne 1){throw 'confirm unavailable'}
     Press $chosen[0]

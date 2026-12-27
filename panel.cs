@@ -22,6 +22,22 @@ public sealed class RemotePanel : Form {
   readonly Timer timer=new Timer();
   readonly string dir;
   int hover=-1;
+  string[] codes,expires;
+  int index;
+  public string DeviceCode {get{return codes!=null && codes.Length>0 ? codes[index] : "";}}
+  public void Devices(string[] ids,string[] dates){
+    codes=ids; expires=dates; index=0; hover=-1;
+    Text="远程管理 · 已配对设备 ("+codes.Length+")"; Invalidate();
+  }
+  void Back(){codes=null;expires=null;hover=-1;Text="CC Remote · 远程管理";Invalidate();}
+  protected override void OnVisibleChanged(EventArgs e){
+    if(!Visible && codes!=null)Back();
+    base.OnVisibleChanged(e);
+  }
+  protected override void WndProc(ref Message m){
+    if(m.Msg==0x21){m.Result=new IntPtr(3);return;}
+    base.WndProc(ref m);
+  }
   float scale=1;
   bool dark, online;
   string site;
@@ -71,12 +87,24 @@ public sealed class RemotePanel : Form {
     if(ready!=online){online=ready;Invalidate();}
     if(!Visible)Show();
   }
-  int Row(int y){return y<S(60)||y>=S(220)?-1:(int)((y-S(60))/(40*scale));}
+  int Row(int y){
+    if(codes!=null){
+      if(y<S(48))return 4;
+      if(y<S(103))return -1;
+      if(y<S(140))return codes.Length>1?0:-1;
+      if(y<S(180)&&codes.Length==0)return -1;
+    }
+    return y<S(60)||y>=S(220)?-1:(int)((y-S(60))/(40*scale));}
   protected override void OnMouseMove(MouseEventArgs e){int i=Row(e.Y);if(hover!=i){hover=i;Cursor=i<0?Cursors.Default:Cursors.Hand;Invalidate();}}
   protected override void OnMouseLeave(EventArgs e){hover=-1;Invalidate();}
   protected override void OnMouseUp(MouseEventArgs e){
-    int i=Row(e.Y);if(e.Button!=MouseButtons.Left||i<0||i>=4||Selected==null)return;
-    timer.Stop();Hide();try{Selected(i);}finally{timer.Start();}
+    int i=Row(e.Y);if(e.Button!=MouseButtons.Left||i<0||Selected==null)return;
+    if(codes!=null){
+      if(i==4){Back();return;}
+      if(i==0){index=(index+(e.X<Width/2?codes.Length-1:1))%codes.Length;Invalidate();return;}
+      i+=2;
+    }
+    timer.Stop();if(i!=1&&codes==null)Hide();try{Selected(i);}finally{timer.Start();}
   }
   protected override void OnPaint(PaintEventArgs e){
     var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
@@ -91,6 +119,23 @@ public sealed class RemotePanel : Form {
     using(var dot=new SolidBrush(accent))
     using(var fill=new SolidBrush(dark?Color.FromArgb(63,63,70):Color.FromArgb(226,229,234))){
       var flags=TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix;
+      if(codes!=null){
+        var center=flags|TextFormatFlags.HorizontalCenter;
+        var red=dark?Color.Salmon:Color.Firebrick;
+        TextRenderer.DrawText(g,"‹ 返回",body,new Rectangle(S(8),S(6),S(60),S(34)),fg,flags);
+        TextRenderer.DrawText(g,"已配对设备",head,new Rectangle(S(68),S(6),S(134),S(34)),fg,flags);
+        g.DrawLine(Pens.Gray,S(13),S(43),S(203),S(43));
+        TextRenderer.DrawText(g,codes.Length==0?"暂无已配对设备":"设备 "+DeviceCode,head,new Rectangle(0,S(49),Width,S(28)),fg,center);
+        if(codes.Length>0)TextRenderer.DrawText(g,expires[index]+" 到期",small,new Rectangle(0,S(77),Width,S(22)),muted,center);
+        if(codes.Length>1)TextRenderer.DrawText(g,"‹ 上一台    "+(index+1)+" / "+codes.Length+"    下一台 ›",body,new Rectangle(0,S(103),Width,S(36)),fg,center);
+        for(int i=2;i<=3;i++){
+          int y=S(60+40*i);
+          if(i==hover)g.FillRectangle(fill,S(6),y,S(204),S(39));
+          if(i==2&&codes.Length==0)continue;
+          TextRenderer.DrawText(g,i==2?"解绑此设备":"全部解绑并作废二维码",body,new Rectangle(0,y,Width,S(40)),i==2?fg:red,center);
+        }
+        return;
+      }
       TextRenderer.DrawText(g,"远程管理",head,new Rectangle(S(11),S(7),S(110),S(24)),fg,flags);
       g.FillEllipse(dot,S(146),S(16),S(7),S(7));
       TextRenderer.DrawText(g,online?"已连接":"重连中",small,new Rectangle(S(155),S(7),S(58),S(24)),muted,flags);
