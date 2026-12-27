@@ -101,7 +101,7 @@ func main() {
 	if len(os.Args) > 1 {
 		mode = os.Args[1]
 	}
-	if mode == "" || mode == "setup" || mode == "remove" || mode == "purge" {
+	if mode == "" || mode == "setup" || mode == "remove" || mode == "purge" || mode == "configure" {
 		if err := setup(mode); err != nil {
 			log.Fatal(err)
 		}
@@ -156,6 +156,42 @@ func main() {
 		log.Fatal(e)
 	}
 	defer d.Close()
+	if mode == "devices" {
+		rows, err := d.Query("SELECT substr(kid,1,10),datetime(expires,'unixepoch','localtime') FROM keys WHERE kind='phone' AND expires>unixepoch() ORDER BY expires DESC")
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer rows.Close()
+		type device struct{ Code, Expires string }
+		all := []device{}
+		for rows.Next() {
+			var dev device
+			if err = rows.Scan(&dev.Code, &dev.Expires); err != nil {
+				log.Fatal(err)
+			}
+			all = append(all, dev)
+		}
+		if err = rows.Err(); err != nil {
+			log.Fatal(err)
+		}
+		if err = json.NewEncoder(os.Stdout).Encode(all); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if mode == "unbind" {
+		if len(os.Args) != 3 || !regexp.MustCompile("^[a-f0-9]{10}$").MatchString(os.Args[2]) {
+			log.Fatal("bad device")
+		}
+		result, err := d.Exec("DELETE FROM keys WHERE kind='phone' AND substr(kid,1,10)=? AND (SELECT count(*) FROM keys WHERE kind='phone' AND substr(kid,1,10)=?)=1", os.Args[2], os.Args[2])
+		if err != nil {
+			log.Fatal(err)
+		}
+		if n, _ := result.RowsAffected(); n != 1 {
+			log.Fatal("device changed")
+		}
+		return
+	}
 	if mode == "revoke" {
 		if _, e = d.Exec("DELETE FROM keys"); e != nil {
 			log.Fatal(e)
@@ -193,6 +229,7 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { windows.WaitForSingleObject(proc, windows.INFINITE); cancel() }()
+	go watchPanel(b.pid, cfg.URL)
 	u.Scheme = "wss"
 	u.Path = "/api/host"
 	backoff := time.Second

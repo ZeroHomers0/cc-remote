@@ -9,7 +9,7 @@ const current=computed(()=>cards.value.find(c=>c.Current))
 const best=computed(()=>cards.value[0])
 const sorted=computed(()=>[...cards.value].sort((a,b)=>Number(b.Current)-Number(a.Current)))
 const dialog=ref<HTMLDialogElement>(), target=ref<Card>()
-const needPair=ref(false)
+const needPair=ref(false),deviceCode=ref('')
 const rows=[
  {key:'Five',reset:'FiveReset',label:'5 \u5c0f\u65f6'},
  {key:'Week',reset:'WeekReset',label:'\u6bcf\u5468'}
@@ -29,7 +29,7 @@ async function run(action:string,key?:string){
   cards.value=result.Cards||[]
   if(result.Error)throw Error(result.Error)
   if(!result.Apps)throw Error('请更新电脑端 CC Remote 后再切换供应商')
-  paired.value=true;needPair.value=false
+  deviceCode.value=result.DeviceCode;paired.value=true;needPair.value=false
   updated.value=new Date().toLocaleTimeString('zh-CN',{hour12:false})
   if(change)message.value=active.value?.Label+' 已更新。现有会话可能需要重启客户端。'
  }catch(e){if(e instanceof PairRequired){needPair.value=true;paired.value=false;cards.value=[];apps.value=[]};error.value=e instanceof TypeError?'无法连接，请检查电脑和网络状态':String((e as Error).message);if(action==='switch')cards.value=[]}
@@ -146,6 +146,7 @@ load()
         <button class="icon push" aria-label="关闭" @click="dialog?.close()"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
       </div>
       <template v-if="panel==='more'">
+        <p v-if="paired">本机编号 · {{deviceCode}}</p>
         <p>额度来自 CC Switch。当前供应商置顶，其余账号按两个周期中较低的剩余比例排序。</p>
         <button v-if="canRecommend" class="wide" :disabled="busy" @click="show('switch',best)">切换到最高额度 · {{best.Label.split(' · ')[0]}}</button>
         <button v-if="paired" class="wide danger" :disabled="busy" @click="show('logout')">解除本机配对</button>

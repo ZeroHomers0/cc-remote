@@ -11,7 +11,19 @@ function Find-Window {
   if ($proc.ProcessName -ne 'cc-switch') {throw 'closed'}
 
   Add-Type 'using System; using System.Runtime.InteropServices; public class CCWindows {
-    public static IntPtr MainWindow(){return FindWindow(null,"CC Switch");}
+    [DllImport("user32.dll")]static extern bool EnumWindows(Callback cb, IntPtr arg);
+    [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int index);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,System.Text.StringBuilder s,int size);
+    public static IntPtr MainWindow(uint pid){
+      IntPtr found=IntPtr.Zero;
+      EnumWindows(delegate(IntPtr h,IntPtr arg){
+        uint id;GetWindowThreadProcessId(h,out id);
+        if(id!=pid)return true;
+        var title=new System.Text.StringBuilder(128);GetWindowText(h,title,128);
+        if(title.ToString()!="CC Switch" || (GetWindowLong(h,-20)&8)!=0)return true;
+        found=h;return false;
+      },IntPtr.Zero);return found;
+    }
     public delegate bool Callback(IntPtr h,IntPtr l);
     [DllImport("user32.dll")]static extern bool EnumChildWindows(IntPtr h,Callback proc,IntPtr l);
     [DllImport("user32.dll")]static extern int GetClassName(IntPtr h,System.Text.StringBuilder s,int n);
@@ -28,7 +40,7 @@ function Find-Window {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint id);
   }'
-  $h=[CCWindows]::MainWindow()
+  $h=[CCWindows]::MainWindow($proc.Id)
   [uint32]$owner=0
   [void][CCWindows]::GetWindowThreadProcessId($h,[ref]$owner)
   if($owner -ne $proc.Id){throw 'hidden'}

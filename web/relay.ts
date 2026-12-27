@@ -21,5 +21,5 @@ export async function request(Op:string, args:{ID?:string,From?:string,App?:stri
   const result=JSON.parse(new TextDecoder().decode(clear))
     if(Op==='pair')localStorage.setItem(slot,result.Key)
   if(Op==='logout')localStorage.removeItem(slot)
-  return result
+  return {...result,DeviceCode:kid.slice(0,10)}
 }

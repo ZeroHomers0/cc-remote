@@ -1,4 +1,4 @@
-﻿param([switch]$Purge,[switch]$Remove,[string]$SourceExe=$env:CC_SETUP_BINARY)
+﻿param([switch]$Configure,[switch]$Purge,[switch]$Remove,[string]$SourceExe=$env:CC_SETUP_BINARY)
 $ErrorActionPreference='Stop'
 if(!$SourceExe){$SourceExe=Join-Path $PSScriptRoot "cc-remote.exe"}
 $dir=Join-Path $env:LOCALAPPDATA 'CCRemote'
@@ -11,7 +11,7 @@ function Stop-Companion {
 if($Purge){
   Add-Type -AssemblyName System.Windows.Forms
   if([Windows.Forms.MessageBox]::Show('将停止 CC Remote，恢复快捷方式，清除本机所有配对、连接密钥和日志。不会删除 CC Switch、供应商或云端 Worker。','卸载并清除本机数据','YesNo','Warning','Button2') -ne 'Yes'){return}
-  if([IO.Path]::GetFullPath($SourceExe) -eq $agent){throw '请从下载目录运行卸载，不能从安装目录清除自身。'}
+  if([IO.Path]::GetFullPath($SourceExe) -eq $agent -and !$env:CC_SETUP_BINARY){throw '请从下载目录运行卸载'}
   $Remove=$true
 }
 if($Remove){
@@ -36,7 +36,7 @@ if($Remove){
   }elseif(Test-Path $agent){Start-Process -FilePath $agent -ArgumentList 'revoke' -WindowStyle Hidden -Wait}
   return
 }
-if((Test-Path "$dir\worker.json") -and $env:CC_SETUP_BINARY){
+if(!$Configure -and (Test-Path "$dir\worker.json") -and $env:CC_SETUP_BINARY){
   Add-Type -AssemblyName System.Windows.Forms,System.Drawing
   $menu=New-Object Windows.Forms.Form
   $menu.Text='CC Remote · 已安装'
@@ -79,18 +79,28 @@ function Add-Field($caption,$top,$private){
 }
 $address=Add-Field '你部署的 Worker 地址（https://…）' 14 $false
 $credential=Add-Field '连接密钥 RELAY_SECRET（不是 Cloudflare API 令牌）' 87 $true
+$old=$null
+if(Test-Path "$dir\worker.json"){
+  $old=Get-Content -LiteralPath "$dir\worker.json" -Raw -Encoding UTF8|ConvertFrom-Json
+  $address.Text=$old.URL
+  $form.Text='连接设置 · 地址不变时密钥可留空'
+}
 $submit=New-Object Windows.Forms.Button
 $submit.Text='连接并生成配对码';$submit.SetBounds(20,185,425,46)
 $submit.DialogResult='OK';$form.AcceptButton=$submit;$form.Controls.Add($submit)
 if($form.ShowDialog() -ne 'OK'){return}
 $url=$address.Text.Trim().TrimEnd('/').ToLowerInvariant()
 $key=$credential.Text.Trim()
+if(!$key -and $old -and $old.URL -ceq $url){
+ $key=[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($old.Protected),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))
+}
 if($url -notmatch '^https://[a-z0-9.-]+\.[a-z]{2,}$' -or $key -notmatch '^[!-~]{32,128}$' -or $key -match '^cf[au]t_'){throw '请检查 Worker 网址和连接密钥。密钥应为 32 至 128 个无空格 ASCII 字符。'}
 $blob=[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($key),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
 $cfg=@{URL=$url;Host=$hostExe;Protected=[Convert]::ToBase64String($blob)}
 Copy-Item -LiteralPath $SourceExe -Destination "$dir\cc-remote.new.exe" -Force
 Stop-Companion
-Move-Item -LiteralPath "$dir\cc-remote.new.exe" -Destination $agent -Force
+if($SourceExe -ne $agent){Move-Item -LiteralPath "$dir\cc-remote.new.exe" -Destination $agent -Force}
+else{Remove-Item -LiteralPath "$dir\cc-remote.new.exe"}
 [IO.File]::WriteAllText("$dir\worker.json",($cfg|ConvertTo-Json))
 for($i=0;$i -lt $links.Count;$i++){
   if($links[$i] -notin $usable){continue}
