@@ -151,7 +151,12 @@ func Run() {
 		if e != nil {
 			log.Fatal(e)
 		}
-		if e = qrcode.WriteFile(cfg.URL+"/#pair="+token, qrcode.Medium, 520, qrPath); e != nil {
+		fragment := "/#pair=" + token
+		if id := computerID(string(key)); id != "" {
+			name, _ := os.Hostname()
+			fragment += "&computer=" + id + "&name=" + url.QueryEscape(name)
+		}
+		if e = qrcode.WriteFile(cfg.URL+fragment, qrcode.Medium, 520, qrPath); e != nil {
 			log.Fatal(e)
 		}
 		return

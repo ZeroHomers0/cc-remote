@@ -2,16 +2,30 @@ package remote
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
+func computerID(secret string) string {
+	if !strings.HasPrefix(secret, "ccr1.") {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(digest[:])
+}
+
 func Connect(ctx context.Context, endpoint string, s Service, ready func()) error {
 	h := http.Header{"Authorization": []string{"Bearer " + s.secret}}
+	if id := computerID(s.secret); id != "" {
+		h.Set("X-Computer", id)
+	}
 	dial := *websocket.DefaultDialer
 	dial.HandshakeTimeout = 12 * time.Second
 	c, res, err := dial.DialContext(ctx, endpoint, h)

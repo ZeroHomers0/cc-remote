@@ -6,7 +6,7 @@
 
 [下载 Windows x64 客户端](https://github.com/ZeroHomers0/cc-remote/releases/latest/download/CC-Remote.exe) · [版本与校验值](https://github.com/ZeroHomers0/cc-remote/releases/latest)
 
-在安卓 Edge 上查看和切换自己 Windows 电脑里的 CC Switch 供应商。每个部署连接一台电脑。Windows 端沿用 CC Switch 快捷方式，退出 CC Switch 就断开连接。适用于 CC Switch 4.0.62 中文界面和默认数据目录。
+在安卓 Edge 上查看和切换自己 Windows 电脑里的 CC Switch 供应商。同一个 Worker 可连接多台电脑，每台电脑也可授权多台手机。Windows 端沿用 CC Switch 快捷方式，退出 CC Switch 就断开连接。适用于 CC Switch 4.0.62 中文界面和默认数据目录。
 
 ## 1. 部署自己的 Worker
 
@@ -100,3 +100,17 @@ go build -trimpath -ldflags "-H=windowsgui -s -w" -o CC-Remote.exe ./cmd/cc-remo
 ```
 
 仓库发布到 GitHub 后，推送形如 v2.0.0 的版本标签，Actions 会构建 EXE 并在 Release 说明里用实际仓库 URL 生成部署按钮。只分享源码和构建产物，绝不上传运行数据、配对图、密钥或 .dev.vars。
+
+## 同一手机管理多台电脑
+
+原有电脑继续使用现有 `RELAY_SECRET`，旧配对会自动出现在网页中。为每台新增电脑生成一条独立密钥。密钥格式为 `ccr1.` 加 64 个小写十六进制字符，可用 Node.js 生成。
+
+```sh
+node -e "console.log('ccr1.'+require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+1. 在 Cloudflare Worker 的「设置 → 变量和机密」添加机密 `RELAY_COMPUTERS`，内容是所有新增电脑密钥组成的 JSON 字符串数组。
+2. 在每台新增电脑安装新版 CC Remote，使用同一个 Worker 地址和这台电脑独有的密钥。在小窗生成二维码并用手机扫码，网页顶部即可选择电脑。
+3. 每部手机分别扫码。解除配对只影响当前选中的电脑；从 `RELAY_COMPUTERS` 移除某台电脑的密钥，会停止该电脑的远程访问。
+
+追加电脑时保留已有密钥。请勿共享电脑密钥或把它提交到仓库。

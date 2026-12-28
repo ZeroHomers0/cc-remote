@@ -6,8 +6,10 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  const page=await context.newPage()
  const {spawn,execFileSync}=require("node:child_process")
  const key=require("node:crypto").randomBytes(32).toString("hex")
- const mf=await require("wrangler").unstable_dev("worker/index.mjs",{ip:"127.0.0.1",port:0,vars:{RELAY_SECRET:key},logLevel:'error',experimental:{disableExperimentalWarning:true}})
- let proc
+ const secondKey='ccr1.'+require('node:crypto').randomBytes(32).toString('hex')
+ const secondID=require('node:crypto').createHash('sha256').update(secondKey).digest('hex')
+ const mf=await require("wrangler").unstable_dev("worker/index.mjs",{ip:"127.0.0.1",port:0,vars:{RELAY_SECRET:key,RELAY_COMPUTERS:JSON.stringify([secondKey])},logLevel:'error',experimental:{disableExperimentalWarning:true}})
+ let proc,second
  try{
  const origin='http://127.0.0.1:'+mf.port
  assert(origin.startsWith('http://127.0.0.1:'))
@@ -135,6 +137,33 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  assert.equal(await page.locator('.install').count(),0)
  await page.locator('[aria-label="\u66f4\u591a\u64cd\u4f5c"]').click()
  assert.match(await page.locator('dialog').innerText(),/配对有效至/)
+ const secondBin=bin.replace('.exe','-second.exe')
+ fs.copyFileSync(bin,secondBin)
+ second=spawn(secondBin,['-test.run=TestLocalHost','-test.v'],{env:{...process.env,CC_TEST_SOCKET:host,CC_TEST_KEY:secondKey}})
+ second.on('exit',()=>fs.rmSync(secondBin,{force:true}))
+ const secondToken=await new Promise((resolve,reject)=>{
+  second.stdout.on('data',b=>{const match=b.toString().match(/INVITE ([-_a-zA-Z0-9.]+)/);if(match)resolve(match[1])})
+  second.on('exit',()=>reject(Error('second host stopped')))
+ })
+ await page.goto(origin+'/#pair='+secondToken+'&computer='+secondID+'&name=Office')
+ const picker=page.locator('.computer-picker select')
+ await page.waitForFunction(id=>document.querySelector('.computer-picker select')?.value===id,secondID)
+ await page.waitForSelector('.meter')
+ assert.equal(await picker.locator('option').count(),2)
+ for(const id of ['',secondID]){
+  const refreshed=page.waitForResponse(r=>r.url().endsWith('/api/rpc'))
+  await picker.selectOption(id)
+  const response=await refreshed
+  assert.equal(response.request().headers()['x-computer']||'',id)
+  assert.equal(response.status(),200)
+  await page.waitForSelector('.meter')
+ }
+ await page.locator('[aria-label="更多操作"]').click()
+ await page.locator('.danger').click()
+ await page.locator('.primary').click()
+ await picker.waitFor({state:'detached'})
+ await page.waitForSelector('.meter')
+ await page.locator('[aria-label="更多操作"]').click()
  const other=await page.context().newPage()
  await other.goto(origin+'/')
  await other.waitForSelector('.meter',{timeout:8000})
@@ -144,6 +173,6 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  await other.getByText('连接这台手机',{exact:true}).waitFor({timeout:5000})
  assert.equal(await other.locator('section.current').count(),0)
  console.log('Edge checks passed')
- }finally{proc?.kill();await mf.stop()}
+ }finally{second?.kill();proc?.kill();await mf.stop()}
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

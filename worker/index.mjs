@@ -23,9 +23,24 @@ export default {
       h.set('Cache-Control','no-cache')
       return new Response(asset.body,{status:asset.status,headers:h})
     }
-    const secret=env.RELAY_SECRET
-    if(!secret || !/^[!-~]{32,128}$/.test(secret))return fail(503,'尚未设置连接密钥')
+    const route=req.headers.get('X-Computer')
     const host=pathname==='/api/host'
+    let secret=env.RELAY_SECRET
+    if(route!==null){
+      if(!valid(route))return fail(400,'电脑编号无效')
+      let keys
+      try{keys=JSON.parse(env.RELAY_COMPUTERS||'[]')}catch{return fail(503,'电脑配置无效')}
+      if(!Array.isArray(keys))return fail(503,'电脑配置无效')
+      secret=undefined
+      for(const key of keys){
+        if(typeof key==='string' && /^ccr1\.[a-f0-9]{64}$/.test(key) && key!==env.RELAY_SECRET && await sha(key)===route){
+          secret=key
+          break
+        }
+      }
+      if(!secret)return fail(401,'电脑已移除或配对无效')
+    }
+    if(!secret || !/^[!-~]{32,128}$/.test(secret))return fail(503,'尚未设置连接密钥')
     if(host){
       if(req.method!=='GET'||req.headers.get('Upgrade')?.toLowerCase()!=='websocket'||req.headers.has('Origin'))return fail(403,'拒绝连接')
       const auth=req.headers.get('Authorization')||''

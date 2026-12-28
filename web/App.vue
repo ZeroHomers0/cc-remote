@@ -4,7 +4,21 @@ type App={ID:string,Label:string,Count:number}
 const apps=ref<App[]>([]), selected=ref(localStorage.getItem('cc-app')||'codex')
 const active=computed(()=>apps.value.find(a=>a.ID===selected.value))
 import {type Card,quotaLines,emailSuffix} from './cards'
-import {request,PairRequired,slot} from './relay'
+import {request as relayRequest,PairRequired,slot,computerSlot,pairedComputers,validComputer} from './relay'
+const computers=ref(pairedComputers())
+const lastComputer=localStorage.getItem('cc-last-computer')||''
+const computer=ref(computers.value.some(c=>c.id===lastComputer)?lastComputer:computers.value[0]?.id||'')
+const computerName=computed(()=>computers.value.find(c=>c.id===computer.value)?.name||'电脑')
+function request(op:string,args?:Parameters<typeof relayRequest>[1]){
+ return relayRequest(op,args,undefined,computer.value)
+}
+function chooseComputer(event:Event){
+ if(busy.value)return
+ computer.value=(event.target as HTMLSelectElement).value
+ localStorage.setItem('cc-last-computer',computer.value)
+ resetDevice()
+ run('read')
+}
 const cards=ref<Card[]>([]), busy=ref(false), error=ref(''), message=ref(''), paired=ref(false), updated=ref('')
 const mode=computed(()=>cards.value.find(c=>c.Mode)?.Mode)
 const view=computed(()=>cards.value.find(c=>c.View)?.View)
@@ -30,20 +44,38 @@ function resetDevice(){
 }
 let revision=0
 window.addEventListener('storage',e=>{
- if(e.key!==slot&&e.key!==null)return
+ if(e.key!==null&&e.key!==slot&&!e.key.startsWith(slot+':')&&!e.key.startsWith('cc-name:'))return
+ computers.value=pairedComputers()
+ if(e.key!==computerSlot(computer.value)&&e.key!==null)return
  revision++;resetDevice();error.value=''
- if(localStorage.getItem(slot)&&!busy.value)run('read')
+ if(localStorage.getItem(computerSlot(computer.value))&&!busy.value)run('read')
 })
 const displayCards=computed(()=>cards.value.filter(c=>!query.value.trim()||[c.Label,c.Plan,c.Hint,...(c.Badges||[])].join(" ").toLowerCase().includes(query.value.trim().toLowerCase())).map(c=>({...c,lines:quotaLines(c),email:emailSuffix(c.Label)})))
-async function run(action:string,key?:string,choice?:string){
+async function run(action:string,key?:string,choice?:string, destination=computer.value, name=''){
  if(busy.value)return
  activity.value=action==='view'?'读取'+choice+'…':action==='switch'?'正在切换…':action==='logout'?'正在解绑…':key?'正在配对…':'正在同步…'
  const rev=revision,chosen=target.value
  const timer=setTimeout(()=>slow.value=true,3500)
  busy.value=true;error.value='';message.value=''
  try{
-  if(action==='logout'){await request('logout');resetDevice();return}
-  if(key)await request('pair',{},key)
+  if(action==='logout'){
+    await request('logout')
+    computers.value=pairedComputers()
+    resetDevice()
+    if(computers.value.length){
+      computer.value=computers.value[0].id
+      localStorage.setItem('cc-last-computer',computer.value)
+      revision++
+    }
+    return
+  }
+  if(key){
+    await relayRequest('pair',{},key,destination,name)
+    computers.value=pairedComputers()
+    computer.value=destination
+    localStorage.setItem('cc-last-computer',destination)
+    resetDevice()
+  }
   const change=action==='switch'
   const result=change?await request('switch',{App:selected.value,View:view.value,Mode:mode.value,Action:choice??target.value?.Action,ID:target.value?.ID,From:current.value?.ID}):await request('cards',{App:selected.value,View:action==='view'?choice:undefined})
   if(rev!==revision)return
@@ -65,13 +97,14 @@ async function run(action:string,key?:string,choice?:string){
   }
  }catch(e){
   if(rev!==revision)return
-  if(e instanceof PairRequired)resetDevice()
+  if(e instanceof PairRequired&&!key)resetDevice()
   error.value=e instanceof DOMException&&e.name==='TimeoutError'?'请求超时，请刷新确认电脑端状态。':e instanceof TypeError?'无法连接，请检查电脑和网络状态':String((e as Error).message)
+  if(key)error.value='配对未完成。'+error.value
   if(action==='switch')error.value='切换结果未确认。'+error.value
  }finally{
   clearTimeout(timer);slow.value=false;busy.value=false
   if(new URLSearchParams(location.hash.slice(1)).get('pair'))load()
-  else if(rev!==revision&&localStorage.getItem(slot))run('read')
+  else if(rev!==revision&&localStorage.getItem(computerSlot(computer.value)))run('read')
  }
 }
 type InstallEvent=Event & {prompt():Promise<unknown>}
@@ -118,10 +151,15 @@ function selectApp(app:App,event:Event){
 }
 function load(){
  if(busy.value)return
- const key=new URLSearchParams(location.hash.slice(1)).get('pair')
+ const params=new URLSearchParams(location.hash.slice(1))
+ const key=params.get('pair')
+ const destination=params.get('computer')||''
  if(key!==null)history.replaceState(null,'','/')
- if(key)resetDevice()
- run('read',key||undefined)
+ if(key&&destination&&!validComputer(destination)){
+  error.value='电脑编号无效，请重新扫码。'
+  return
+ }
+ run('read',key||undefined,undefined,destination,params.get('name')||'')
 }
 window.addEventListener('hashchange',load)
 load()
@@ -142,6 +180,12 @@ load()
       <svg viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3.2"/></svg>
     </button>
   </header>
+  <label v-if="computers.length>1||computers.some(c=>c.id)" class="computer-picker">
+    <span>电脑</span>
+    <select :value="computer" :disabled="busy" @change="chooseComputer">
+      <option v-for="entry in computers" :key="entry.id" :value="entry.id">{{entry.name}}</option>
+    </select>
+  </label>
   <nav v-if="apps.length>1" aria-label="应用">
     <button v-for="app in apps" :key="app.ID" :aria-pressed="selected===app.ID" :disabled="busy" @click="selectApp(app,$event)">
       {{app.Label}}<span>{{app.Count}}</span>
@@ -205,7 +249,7 @@ load()
   <dialog ref="dialog" aria-labelledby="heading" @click.self="dialog?.close()">
     <div class="content">
       <div class="line">
-        <strong id="heading">{{({switch:target?.Action==='开启路由'?target.Label+' 需要路由':target?.Action+' · '+target?.Label+'？',logout:'解除本机配对？',more:'更多操作',install:'安装到主屏幕'})[panel]}}</strong>
+        <strong id="heading">{{({switch:target?.Action==='开启路由'?target.Label+' 需要路由':target?.Action+' · '+target?.Label+'？',logout:'解除与'+computerName+'的配对？',more:'更多操作',install:'安装到主屏幕'})[panel]}}</strong>
         <button class="icon push" aria-label="关闭" @click="dialog?.close()"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
       </div>
       <template v-if="panel==='more'">
@@ -221,7 +265,7 @@ load()
       <template v-else>
         <div v-if="panel==='switch'" class="context">{{active?.Label}}<span v-if="mode"> · 当前{{mode}}</span></div>
         <p v-if="panel==='switch'&&risk" class="danger">目标卡片显示「{{risk}}」，切换后可能无法使用。</p>
-        <p>{{panel==='switch'?confirmation:'下次连接需要重新扫码。'}}</p>
+        <p>{{panel==='switch'?computerName+' · '+confirmation:'下次连接需要重新扫码。'}}</p>
         <div v-if="panel==='switch'&&target?.Action==='开启路由'" class="choices">
           <button autofocus @click="dialog?.close()">取消</button>
           <button v-if="target.CanDirect" :disabled="busy" @click="dialog?.close();run('switch',undefined,'仍然直连切换')">仍然直连切换</button>
