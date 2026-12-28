@@ -194,15 +194,13 @@ if($enter -and $request.target){
       if(@($cards|Where-Object {$_.name -ceq $candidate -or ($_.badges -contains '官方' -and "$($_.name)（官方）" -ceq $candidate)}).Count -ne 1){$card.action='';continue}
       if($request.target -ceq $card.name){$chosen=$hits[0]}
     }
-    $option=if($chosen){$chosen}else{$options[0]}
-    $value=$option.Current.Name
-    $option.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    if(!$chosen){throw 'target unavailable'}
+    $value=$chosen.Current.Name
+    $chosen.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Start-Sleep -Milliseconds 400
-    if($request.target){
-      if(!$chosen -or (Find-Picker).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $value){throw 'wrong selection'}
-      Invoke-ModeButton $enter
-      $submitted=$true
-    }
+    if((Find-Picker).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $value){throw 'wrong selection'}
+    Invoke-ModeButton $enter
+    $submitted=$true
   }finally{
     if(!$submitted){Invoke-ModeButton '取消';Start-Sleep -Milliseconds 220}
   }

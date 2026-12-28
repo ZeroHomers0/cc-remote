@@ -3,14 +3,18 @@ package desktop_test
 import "cc-remote/internal/remote"
 
 type fake struct {
+	empty    bool
 	switched bool
 	active   string
 }
 
 func (f *fake) Apps() ([]remote.Application, error) {
+	if f.empty {
+		return []remote.Application{}, nil
+	}
 	return []remote.Application{
 		{ID: "codex", Label: "Codex", Count: 2},
-		{ID: "claude", Label: "Claude Code", Count: 3},
+		{ID: "claude", Label: "Claude Code", Count: 4},
 	}, nil
 }
 
@@ -19,7 +23,8 @@ func (f *fake) List(app, view string) ([]remote.Card, error) {
 		return []remote.Card{
 			{ID: "x", Label: "DeepSeek", Badges: []string{"协议不同"}, Quota: "每周已用 92%", Current: true, Five: -1, Week: -1},
 			{ID: "y", Label: "OpenCode Go", CanDirect: true, Quota: "5 小时剩余 100% 宽裕 每周 65% · 每月 80% 7h20m后重置", Action: "开启路由", Hint: "需要路由", Five: -1, Week: -1},
-			{ID: "z", Label: "Command Code", Quota: "每月已用完", Five: -1, Week: -1},
+			{ID: "z", Label: "Command Code", Action: "切换", Quota: "每月已用完", Five: -1, Week: -1},
+			{ID: "w", Label: "Local Test", Five: -1, Week: -1},
 		}, nil
 	}
 	if f.active == "" {

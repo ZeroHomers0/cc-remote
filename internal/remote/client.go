@@ -126,10 +126,12 @@ func Run() {
 		}
 		return
 	}
+	qrPath := filepath.Join(dir, "pair.png")
 	if mode == "revoke" {
 		if _, e = d.Exec("DELETE FROM keys"); e != nil {
 			log.Fatal(e)
 		}
+		_ = os.Remove(qrPath)
 		return
 	}
 	key, e := protect(cfg.Protected, false)
@@ -137,12 +139,19 @@ func Run() {
 		log.Fatal("invalid relay key")
 	}
 	s := NewService(d, string(key), b)
+	s.onPaired = func() {
+		// Do not remove the image if a newer invitation has already been issued.
+		var pending bool
+		if d.QueryRow("SELECT EXISTS(SELECT 1 FROM keys WHERE kind='pair')").Scan(&pending) == nil && !pending {
+			_ = os.Remove(qrPath)
+		}
+	}
 	if mode == "pair" {
 		token, e := s.Issue()
 		if e != nil {
 			log.Fatal(e)
 		}
-		if e = qrcode.WriteFile(cfg.URL+"/#pair="+token, qrcode.Medium, 520, filepath.Join(dir, "pair.png")); e != nil {
+		if e = qrcode.WriteFile(cfg.URL+"/#pair="+token, qrcode.Medium, 520, qrPath); e != nil {
 			log.Fatal(e)
 		}
 		return

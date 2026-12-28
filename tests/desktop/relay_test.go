@@ -79,13 +79,19 @@ func TestProtocol(t *testing.T) {
 		t.Fatal("invite reuse")
 	}
 	p, cards := call(pair.Key, remote.Request{Op: "cards", At: now})
-	if len(cards.Cards) != 2 || s.Handle(p).Box != "" {
+	if cards.Expires <= now || len(cards.Cards) != 2 || s.Handle(p).Box != "" {
 		t.Fatal("replay")
 	}
 	call(pair.Key, remote.Request{Op: "switch", App: "codex", Action: "切换", At: now - 500, ID: "b", From: "a"})
 	if f.switched {
 		t.Fatal("expired change")
 	}
+	f.empty = true
+	_, empty := call(pair.Key, remote.Request{Op: "switch", App: "codex", Action: "切换", At: now, ID: "b", From: "a"})
+	if empty.Error == "" || f.switched {
+		t.Fatal("switch without an enabled app")
+	}
+	f.empty = false
 	_, result := call(pair.Key, remote.Request{Op: "switch", App: "codex", Action: "切换", At: now, ID: "b", From: "a"})
 	if !f.switched || len(result.Cards) != 2 || !result.Cards[1].Current {
 		t.Fatal("valid change rejected")

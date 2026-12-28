@@ -21,9 +21,10 @@ type Controller interface {
 	Change(string, string, string, string, string, string) ([]Card, error)
 }
 type Service struct {
-	d      *sql.DB
-	secret string
-	b      Controller
+	d        *sql.DB
+	secret   string
+	b        Controller
+	onPaired func()
 }
 
 func NewService(db *sql.DB, secret string, backend Controller) Service {
@@ -42,6 +43,7 @@ type Request struct {
 	At                                    int64
 }
 type Reply struct {
+	Expires    int64 `json:",omitempty"`
 	Key, Error string
 	Cards      []Card
 	Apps       []Application
@@ -103,7 +105,8 @@ func (s Service) Handle(p Packet) Packet {
 	defer tx.Rollback()
 	var enc []byte
 	var kind string
-	if tx.QueryRow("SELECT secret,kind FROM keys WHERE kid=? AND expires>unixepoch()", p.Kid).Scan(&enc, &kind) != nil {
+	var expires int64
+	if tx.QueryRow("SELECT secret,kind,expires FROM keys WHERE kid=? AND expires>unixepoch()", p.Kid).Scan(&enc, &kind, &expires) != nil {
 		return out
 	}
 	key, e := protect(enc, false)
@@ -146,7 +149,11 @@ func (s Service) Handle(p Packet) Packet {
 	if tx.Commit() != nil {
 		return out
 	}
+	if a.Op == "pair" && s.onPaired != nil {
+		s.onPaired()
+	}
 	if a.Op == "cards" || a.Op == "switch" {
+		r.Expires = expires
 		r.Apps, e = s.b.Apps()
 		if e == nil && len(r.Apps) > 0 {
 			r.App = a.App
@@ -171,6 +178,8 @@ func (s Service) Handle(p Packet) Packet {
 			} else {
 				e = ErrUnsafeState
 			}
+		} else if e == nil && a.Op == "switch" {
+			e = ErrUnsafeState
 		} else if e == nil {
 			r.Cards = []Card{}
 		}

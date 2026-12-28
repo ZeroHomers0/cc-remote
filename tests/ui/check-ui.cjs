@@ -2,7 +2,8 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
 ;(async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
- const page=await browser.newPage({viewport:{width:512,height:512},isMobile:true,hasTouch:true})
+ const context=await browser.newContext({viewport:{width:512,height:512},isMobile:true,hasTouch:true})
+ const page=await context.newPage()
  const {spawn,execFileSync}=require("node:child_process")
  const key=require("node:crypto").randomBytes(32).toString("hex")
  const mf=await require("wrangler").unstable_dev("worker/index.mjs",{ip:"127.0.0.1",port:0,vars:{RELAY_SECRET:key},logLevel:'error',experimental:{disableExperimentalWarning:true}})
@@ -38,6 +39,13 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
    await guest.evaluate(t=>location.hash='pair='+t,token)
    assert.equal(await replay,401)
  }finally{await visitor.close()}
+ // A failed refresh keeps the previous result read-only until a successful read.
+ await page.route('**/api/rpc',route=>route.abort(),{times:1})
+ await page.getByRole('button',{name:'刷新额度'}).click()
+ await page.locator('.stale').first().waitFor({timeout:5000})
+ assert(await page.locator('.switch').first().isDisabled())
+ await page.getByText('重新读取',{exact:true}).click()
+ await page.locator('.stale').first().waitFor({state:'detached',timeout:5000})
  const modes=page.locator('.modes')
  const activeMode=()=>modes.locator('button:has(.mode)').innerText()
  assert.match(await activeMode(),/直连/)
@@ -55,8 +63,8 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
   await page.waitForSelector('section.current')
   assert((await activeMode()).includes(view))
  }
- await page.locator('header button').first().click()
- await page.locator('header button').first().evaluate(el=>el.blur())
+ await page.getByRole('button',{name:'刷新额度'}).click()
+ await page.getByRole('button',{name:'刷新额度'}).evaluate(el=>el.blur())
  await page.waitForSelector('progress.activity',{state:'detached'})
 
  switches=0
@@ -69,6 +77,13 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  await page.getByRole('button',{name:/Claude Code/}).click()
  await page.getByText('DeepSeek',{exact:true}).waitFor()
  assert.equal(await page.locator('.mode').count(),0)
+ await page.getByRole('button',{name:'搜索供应商'}).click()
+ await page.getByRole('searchbox').fill('command')
+ assert.equal(await page.locator('section').count(),1)
+ await page.locator('.switch').click()
+ assert.match(await page.locator('dialog').innerText(),/每月已用完/)
+ await page.getByText('取消',{exact:true}).click()
+ await page.getByRole('button',{name:'搜索供应商'}).click()
  assert.equal(await page.locator('.meter').count(),4)
  assert.deepEqual(await page.locator('.tracks progress').evaluateAll(els=>els.map(e=>e.value)),[92,100,65,80,0])
  assert.equal(await page.locator('progress.warn:not(.exhausted)').count(),1)
@@ -96,7 +111,7 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
   await page.locator('section.current').filter({hasText:'OpenCode Go'}).waitFor({timeout:5000})
   assert.equal(await page.locator('.selected').innerText(),result)
   assert.equal(await page.locator('.mode').innerText(),result==='路由中'?'路由':'直连')
-  await page.locator('header button').first().click()
+  await page.getByRole('button',{name:'刷新额度'}).click()
   await page.getByRole('button',{name:'开启路由'}).waitFor({timeout:5000})
  }
  await page.getByRole('button',{name:/Codex/}).click()
@@ -119,9 +134,15 @@ const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('ass
  await page.evaluate(()=>dispatchEvent(new Event('appinstalled')))
  assert.equal(await page.locator('.install').count(),0)
  await page.locator('[aria-label="\u66f4\u591a\u64cd\u4f5c"]').click()
+ assert.match(await page.locator('dialog').innerText(),/配对有效至/)
+ const other=await page.context().newPage()
+ await other.goto(origin+'/')
+ await other.waitForSelector('.meter',{timeout:8000})
  await page.locator('.danger').click()
  await page.locator('.primary').click()
  await page.waitForSelector('.meter',{state:'detached',timeout:6000})
+ await other.getByText('连接这台手机',{exact:true}).waitFor({timeout:5000})
+ assert.equal(await other.locator('section.current').count(),0)
  console.log('Edge checks passed')
  }finally{proc?.kill();await mf.stop()}
  }finally{await browser.close()}

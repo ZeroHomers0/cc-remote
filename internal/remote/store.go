@@ -37,5 +37,9 @@ func OpenStore(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS keys(kid TEXT PRIMARY KEY,secret BLOB,expires INTEGER,kind TEXT);
  CREATE TABLE IF NOT EXISTS seen(nonce TEXT PRIMARY KEY,expires INTEGER);
  CREATE TABLE IF NOT EXISTS audit(at INTEGER,action TEXT,ok INTEGER);`)
-	return d, e
+	if e != nil {
+		d.Close()
+		return nil, e
+	}
+	return d, nil
 }

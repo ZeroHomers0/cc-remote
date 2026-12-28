@@ -31,7 +31,7 @@ public sealed class RemotePanel : Form {
   }
   readonly Panel page=new Panel();
   readonly TextBox address=new TextBox(),secret=new TextBox();
-  DateTime deadline;
+  DateTime deadline,nextCheck,issued;
   Label countdown;
   ProgressBar life;
   PictureBox picture;
@@ -88,7 +88,8 @@ public sealed class RemotePanel : Form {
     }
   void Follow(){
     if(parent.HasExited){timer.Stop();Close();Application.ExitThread();return;}
-    if(first || Visible){
+    if((first || Visible) && DateTime.UtcNow>=nextCheck){
+    nextCheck=DateTime.UtcNow.AddSeconds(1);
     bool ready=false;
     try{ready=System.IO.File.ReadAllText(System.IO.Path.Combine(dir,"ready.pid")).Trim()==parent.Id.ToString();}catch{}
     if(ready!=online){online=ready;Invalidate();}
@@ -103,7 +104,9 @@ public sealed class RemotePanel : Form {
     if(countdown!=null){
       int seconds=(int)Math.Ceiling((deadline-DateTime.UtcNow).TotalSeconds);
       life.Value=Math.Max(0,Math.Min(300,seconds));
-      if(seconds<=0){Notice("二维码已过期","请返回并重新生成配对二维码。");}
+      var file=new System.IO.FileInfo(System.IO.Path.Combine(dir,"pair.png"));
+      if(!file.Exists||file.LastWriteTimeUtc!=issued){Notice("二维码已失效","已使用或已作废。可返回查看已配对设备。");}
+      else if(seconds<=0){Notice("二维码已过期","请返回并重新生成配对二维码。");}
       else countdown.Text="仅限一次 · "+(seconds/60)+":"+(seconds%60).ToString("00");
     }
     var h=GetForegroundWindow();
@@ -174,7 +177,9 @@ public sealed class RemotePanel : Form {
     Page(6,title);Add(new Label(),13,52,190,148,msg,13).TextAlign=ContentAlignment.MiddleCenter;
   }
   public void QR(){
-    var qr=new Bitmap(System.IO.Path.Combine(dir,"pair.png"));
+    var path=System.IO.Path.Combine(dir,"pair.png");
+    issued=System.IO.File.GetLastWriteTimeUtc(path);
+    var qr=new Bitmap(path);
     Page(0,"手机扫码配对");
     picture=Add(new PictureBox(),29,40,158,158,"",11);
     using(qr){picture.Image=new Bitmap(qr);}
@@ -182,7 +187,7 @@ public sealed class RemotePanel : Form {
     countdown=Add(new Label(),6,198,204,25,"仅限一次 · 5:00",12);
     life=Add(new ProgressBar(),21,219,174,3,"",10);
     life.Maximum=300;life.Value=300;
-    countdown.TextAlign=ContentAlignment.MiddleCenter;deadline=DateTime.UtcNow.AddMinutes(5);
+    countdown.TextAlign=ContentAlignment.MiddleCenter;deadline=issued.AddMinutes(5);
   }
   void Settings(){
     Page(2,"连接设置");editing=true;

@@ -1,7 +1,7 @@
 ﻿const enc=new TextEncoder()
 const decode=(s:string)=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0))
 const encode=(b:Uint8Array)=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
-const slot='cc-remote-v2'
+export const slot='cc-remote-v2'
 export class PairRequired extends Error {}
 export async function request(Op:string, args:{View?:string,Mode?:string,ID?:string,From?:string,App?:string,Action?:string}={}, invite?:string){
   const token=invite||localStorage.getItem(slot)
@@ -19,7 +19,11 @@ export async function request(Op:string, args:{View?:string,Mode?:string,ID?:str
   const data=decode(await res.text())
   const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12),additionalData:enc.encode('response:'+box)},key,data.slice(12))
   const result=JSON.parse(new TextDecoder().decode(clear))
-    if(Op==='pair')localStorage.setItem(slot,result.Key)
+  if(!invite&&localStorage.getItem(slot)!==token)throw new PairRequired('设备配对已变更，请刷新')
+  if(Op==='pair'){
+    if(!result.Key)throw new PairRequired('配对失败，请重新扫码')
+    localStorage.setItem(slot,result.Key)
+  }
   if(Op==='logout')localStorage.removeItem(slot)
   return {...result,DeviceCode:kid.slice(0,10)}
 }
