@@ -16,7 +16,7 @@ const needPair=ref(false),deviceCode=ref('')
 function emailSuffix(name:string){
  return name.match(/ \([^()\s]+@[^()\s]+\)$/)?.[0]||''
 }
-const activity=ref(''),readingOptions=ref(false)
+const activity=ref('')
 function quotaLines(c:Card){
  const raw=c.Quota||[
   c.Five>=0?'5 小时剩余 '+c.Five+'% '+c.FiveReset:'',
@@ -42,7 +42,6 @@ const displayCards=computed(()=>cards.value.map(c=>({...c,lines:quotaLines(c),em
 import {request,PairRequired} from './relay'
 async function run(action:string,key?:string,choice?:string){
  if(busy.value)return
- readingOptions.value=action==='view'&&choice!=='直连'&&choice!==mode.value
  activity.value=action==='view'?'读取'+choice+'…':action==='switch'?'正在切换…':action==='logout'?'正在解绑…':key?'正在配对…':'正在同步…'
  busy.value=true;error.value='';message.value=''
  try{
@@ -65,7 +64,7 @@ async function run(action:string,key?:string,choice?:string){
     }
   }
  }catch(e){if(e instanceof PairRequired){needPair.value=true;paired.value=false;cards.value=[];apps.value=[]};error.value=e instanceof DOMException&&e.name==='TimeoutError'?'请求超时，请刷新确认电脑端状态。':e instanceof TypeError?'无法连接，请检查电脑和网络状态':String((e as Error).message);if(action!=='logout')cards.value=[]}
- finally{busy.value=false;readingOptions.value=false}
+ finally{busy.value=false}
 }
 type InstallEvent=Event & {prompt():Promise<unknown>}
 const installPrompt=shallowRef<InstallEvent>()
@@ -145,8 +144,7 @@ load()
     <span v-if="mode&&!modes.length" class="mode" :data-mode="mode" :aria-label="'当前生效模式：'+mode">{{mode}}</span>
     <small class="push" aria-live="polite">{{busy?activity:needPair?'未配对':error?'同步失败':updated?updated+' 更新':''}}</small>
   </div>
-  <small v-if="readingOptions" class="preview-note" role="status">正在从电脑读取可选供应商，约需 15 秒。请勿操作桌面弹窗。</small>
-  <small class="preview-note" v-else-if="view&&view!==mode">当前仍为{{mode}}。{{view==='聚合'?'选择默认供应商':view==='路由'?'选择路由目标':'选择直连供应商'}}并确认后生效。</small>
+  <small class="preview-note" v-if="view&&view!==mode&&!busy">当前仍为{{mode}}。{{view==='聚合'?'选择默认供应商':view==='路由'?'选择路由目标':'选择直连供应商'}}并确认后生效。</small>
   <p class="alert" role="alert" v-if="error&&!needPair">{{error}}<button @click="run('read')" :disabled="busy">重新读取</button></p>
   <p role="status" v-if="message">{{message}}</p>
   <section v-if="needPair&&!busy">

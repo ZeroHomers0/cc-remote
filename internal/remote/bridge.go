@@ -159,6 +159,36 @@ func (b Bridge) List(id, view string) ([]Card, error) {
 
 var sensitive = regexp.MustCompile(`(?i)(https?://|sk-|[a-z0-9_-]{28,})`)
 
+// Mirrors SwitchModePanel's blockedFromRouting for a preview. Only boolean
+// configuration checks leave SQLite. Actual activation still requires the
+// requested provider to be uniquely selectable in the native dialog.
+func routeBlocked(db *sql.DB, app, id string, official bool) bool {
+	if app == "agy" && !official {
+		var blocked bool
+		err := db.QueryRow(`SELECT trim(coalesce(json_extract(settings_config,'$.env.GEMINI_API_KEY'),''))=''
+    OR trim(coalesce(json_extract(settings_config,'$.gateway.caCertPath'),''))<>''
+    FROM providers WHERE app_type=? AND id=?`, app, id).Scan(&blocked)
+		return err != nil || blocked
+	}
+	if !official {
+		return false
+	}
+	if app != "codex" {
+		return true
+	}
+	if id == "codex-official" {
+		return false
+	}
+	var allowed bool
+	err := db.QueryRow(`SELECT coalesce(json_type(settings_config,'$.auth')='object' AND (
+    trim(coalesce(json_extract(settings_config,'$.auth.OPENAI_API_KEY'),''))=''
+    OR (json_extract(meta,'$.authBinding.source')='managed_account'
+       AND json_extract(meta,'$.authBinding.authProvider')='codex_oauth'
+       AND trim(coalesce(json_extract(meta,'$.authBinding.accountId'),''))<>'')),0)
+    FROM providers WHERE app_type=? AND id=?`, app, id).Scan(&allowed)
+	return err != nil || !allowed
+}
+
 func MatchCards(dir, app string, rows []VisibleCard) ([]Card, error) {
 	db, e := database(dir)
 	if e != nil {
@@ -215,6 +245,10 @@ func MatchCards(dir, app string, rows []VisibleCard) ([]Card, error) {
 			if r.Route {
 				c.Hint = "需要路由"
 				c.CanDirect = app != "claude-desktop" && r.Action == "开启路由" && !r.Current
+			}
+			if (c.Action == "开始路由" || c.Action == "切换到聚合模式") && routeBlocked(db, app, id, c.Official) {
+				c.Action = ""
+				c.Hint = "仅支持直连"
 			}
 			if c.Action == "" && !c.Current && c.Hint == "" && len(c.Badges) == 0 {
 				c.Hint = "请在电脑端操作"

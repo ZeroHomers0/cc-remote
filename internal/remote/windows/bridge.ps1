@@ -80,9 +80,12 @@ if($request.target){
 }elseif($request.view -and $request.view -ne 'check' -and $state.view -ne $request.view){
   if(!$state.tabs.ContainsKey($request.view)){throw 'unknown tab'}
   $state.tabs[$request.view].Toggle()
-  Start-Sleep -Milliseconds 480
-  $nodes=Nodes
-  $state=Read-Tabs
+  for($retry=0;$retry -lt 12;$retry++){
+    Start-Sleep -Milliseconds 45
+    $nodes=Nodes
+    $state=Read-Tabs
+    if($state.view -eq $request.view){break}
+  }
   if(!(OnPage) -or $state.view -ne $request.view){throw 'view changed'}
 }
 $mode=$state.active;$view=$state.view
@@ -141,7 +144,10 @@ for($j=0;$j -lt $starts.Count-1;$j++){
       if($request.target -and $name -ceq $request.target -and $requiredAction -ceq $action){$buttons+=$nodes[$k]}
     }
   }
-  if($enter){$action=$enter;$status=''}
+  if($enter){
+    $action=$enter;$status=''
+    if($names -cnotcontains $enter){$action=''}
+  }
   $cards+=@{view=$view;modes=$modes;mode=$mode;badges=@($badges|Select-Object -Unique);name=$name;current=[bool]$status;status=$status;action=$action;quota=[string]$quota;plan=[string]$plan;route=($slice -contains '需要路由')}
 }
 function Find-ModeDialog {
@@ -167,7 +173,7 @@ function Find-Picker {
   if($picks.Count -ne 1){throw 'missing picker'}
   return $picks[0]
 }
-if($enter -and $request.view -ne 'check'){
+if($enter -and $request.target){
   if($request.target -and ($request.action -cne $enter -or @($cards|Where-Object {$_.name -ceq $request.target}).Count -ne 1)){throw 'stale target'}
   $cta=@($nodes|Where-Object {$_.Current.Name -ceq $enter -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled})
   if($cta.Count -ne 1 -or ($nodes|Where-Object {$_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window})){throw 'missing activation'}

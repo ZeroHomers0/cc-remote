@@ -111,3 +111,46 @@ func TestModeActivation(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewEligibility(t *testing.T) {
+	dir := t.TempDir()
+	db, err := remote.OpenStore(filepath.Join(dir, "cc-switch.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE providers(id,name,app_type,category,is_current INTEGER,settings_config,meta);
+ INSERT INTO providers VALUES
+ ('codex-official','Login','codex','official',0,'{}','{}'),
+ ('key','Key','codex','official',0,'{"auth":{"OPENAI_API_KEY":"example"}}','{}'),
+ ('managed','Managed','codex','official',0,'{"auth":{"OPENAI_API_KEY":"example"}}','{"authBinding":{"source":"managed_account","authProvider":"codex_oauth","accountId":"sample"}}'),
+ ('official','Login','claude','official',0,'{}','{}'),
+ ('third','Third','claude','third_party',0,'{}','{}'),
+ ('ca','Cert','agy','third_party',0,'{"env":{"GEMINI_API_KEY":"example"},"gateway":{"caCertPath":"custom"}}','{}'),
+ ('empty','Empty','agy','third_party',0,'{}','{}'),
+ ('gateway','Gateway','agy','third_party',0,'{"env":{"GEMINI_API_KEY":"example"}}','{}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for app, want := range map[string]map[string]bool{
+		"codex":  {"Login": true, "Key": false, "Managed": true},
+		"claude": {"Login": false, "Third": true},
+		"agy":    {"Cert": false, "Empty": false, "Gateway": true},
+	} {
+		for _, op := range []string{"开始路由", "切换到聚合模式"} {
+			var rows []remote.VisibleCard
+			for name := range want {
+				rows = append(rows, remote.VisibleCard{Name: name, Action: op})
+			}
+			cards, err := remote.MatchCards(dir, app, rows)
+			if err != nil || len(cards) != len(want) {
+				t.Fatal(app, err)
+			}
+			for _, c := range cards {
+				if (c.Action == op) != want[c.Name] {
+					t.Errorf("%s %s %s", app, c.Name, op)
+				}
+			}
+		}
+	}
+}
