@@ -4,6 +4,8 @@ if(!$SourceExe){$SourceExe=Join-Path $PSScriptRoot "cc-remote.exe"}
 $dir=Join-Path $env:LOCALAPPDATA 'CCRemote'
 $agent=Join-Path $dir 'cc-remote.exe'
 $links=@("$HOME\Desktop\CC Switch.lnk","$env:APPDATA\Microsoft\Windows\Start Menu\Programs\CC Switch\CC Switch.lnk")
+$startupKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$startupName='CCRemote'
 $ws=New-Object -ComObject WScript.Shell
 function Stop-Companion {
   Get-Process cc-remote -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $agent} | ForEach-Object {Stop-Process -Id $_.Id -Force; $_.WaitForExit(3000) | Out-Null}
@@ -25,6 +27,7 @@ if($Remove){
       Copy-Item -LiteralPath "$dir\original-$i.lnk" -Destination $links[$i] -Force
     }
   }
+  Remove-ItemProperty -LiteralPath $startupKey -Name $startupName -ErrorAction SilentlyContinue
   Stop-Companion
   if($Purge){
     foreach($file in @('devices-v2.db','devices-v2.db-wal','devices-v2.db-shm','devices-v2.db-journal','worker.json','pair.png','ready.pid','status.log','original-0.lnk','original-1.lnk','cc-remote.exe','cc-remote.new.exe')){
@@ -56,8 +59,6 @@ if(!$Configure -and (Test-Path "$dir\worker.json") -and $env:CC_SETUP_BINARY){
 $hosts=@(Get-Process cc-switch -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path -Unique)
 if($hosts.Count -ne 1 -or !$hosts[0]){throw 'Start CC Switch first.'}
 $hostExe=$hosts[0]
-$usable=@($links | Where-Object {(Test-Path $_) -and ($ws.CreateShortcut($_).TargetPath -in @($hostExe,$agent)) -and (!$ws.CreateShortcut($_).Arguments -or $ws.CreateShortcut($_).Arguments -eq 'launch')})
-if(!$usable.Count){throw 'Create a CC Switch.lnk on your desktop pointing to cc-switch.exe first.'}
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing,System.Security
@@ -102,16 +103,8 @@ Stop-Companion
 if($SourceExe -ne $agent){Move-Item -LiteralPath "$dir\cc-remote.new.exe" -Destination $agent -Force}
 else{Remove-Item -LiteralPath "$dir\cc-remote.new.exe"}
 [IO.File]::WriteAllText("$dir\worker.json",($cfg|ConvertTo-Json))
-for($i=0;$i -lt $links.Count;$i++){
-  if($links[$i] -notin $usable){continue}
-  $link=$ws.CreateShortcut($links[$i])
-  if($link.TargetPath -eq $agent){continue}
-  Copy-Item -LiteralPath $links[$i] -Destination "$dir\original-$i.lnk" -Force
-  $link.TargetPath=$agent
-  $link.Arguments='launch'
-  $link.IconLocation="$hostExe,0"
-  $link.Save()
-}
+if(!(Test-Path -LiteralPath $startupKey)){New-Item -Path $startupKey | Out-Null}
+Set-ItemProperty -LiteralPath $startupKey -Name $startupName -Value ('"{0}" run' -f $agent)
 $ready=Join-Path $dir 'ready.pid'
 $running=Start-Process -FilePath $agent -ArgumentList 'run-pair' -PassThru -WindowStyle Hidden
 for($i=0;$i -lt 60;$i++){

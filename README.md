@@ -6,7 +6,7 @@
 
 [下载 Windows x64 客户端](https://github.com/ZeroHomers0/cc-remote/releases/latest/download/CC-Remote.exe) · [版本与校验值](https://github.com/ZeroHomers0/cc-remote/releases/latest)
 
-在安卓 Edge 上查看和切换自己 Windows 电脑里的 CC Switch 供应商。同一个 Worker 可连接多台电脑，每台电脑也可授权多台手机。Windows 端沿用 CC Switch 快捷方式，退出 CC Switch 就断开连接。适用于 CC Switch 4.0.62 中文界面和默认数据目录。
+在安卓 Edge 上查看和切换自己 Windows 电脑里的 CC Switch 供应商。同一个 Worker 可连接多台电脑，每台电脑也可授权多台手机。Windows 登录后自动启动 CC Remote，CC Switch 启动时建立连接，退出时断开。适用于 CC Switch 4.0.62 中文界面和默认数据目录。
 
 ## 1. 部署自己的 Worker
 
@@ -18,14 +18,14 @@
 
 ## 2. 连接 Windows 电脑
 
-1. 打开 CC Switch，启用需要管理的应用并配置供应商。同一应用内请使用不同的卡片名称。保留当前用户的桌面或开始菜单 CC Switch 快捷方式，名称应为 CC Switch，目标为原始 cc-switch.exe。
+1. 打开 CC Switch，启用需要管理的应用并配置供应商。同一应用内请使用不同的卡片名称。
 2. [下载 CC-Remote.exe](https://github.com/ZeroHomers0/cc-remote/releases/latest/download/CC-Remote.exe)，检查来源和 SHA256。文件未做代码签名。双击后填入自己部署的 Worker 网址和同一个 RELAY_SECRET。请核对网址，程序会向该地址发送连接密钥。
-3. 安装程序在当前用户的 %LOCALAPPDATA%\CCRemote 下安装后台组件，备份并更新原有快捷方式。连接成功后在远程管理小窗内显示一次性二维码和倒计时，无需图片查看器。以后从原快捷方式启动即可，无需单独启动后台。直接运行原始 EXE 或旧任务栏固定项会绕过组件。
+3. 安装程序在当前用户的 %LOCALAPPDATA%\CCRemote 下安装后台组件，注册当前用户的登录启动项。连接成功后在远程管理小窗内显示一次性二维码和倒计时，无需图片查看器。以后可从任意入口启动 CC Switch，更新完成并重启后会自动重新连接。
 4. 用安卓手机扫码并在 Edge 打开，点击「安装到主屏幕」。二维码五分钟内有效，重新生成会作废上一张，成功配对后换成 30 天设备凭据。不要分享二维码或含 #pair 的链接。不同域名、浏览器和旧版本均需重新配对。
 
 ## 3. 使用与维护
 
-右键点击 Windows 通知区域的 CC Switch 图标，托盘小窗旁会显示「远程管理」。它跟随小窗显示和隐藏，不修改 CC Switch 程序，也不增加托盘图标。若没有出现，请从安装时更新过的快捷方式启动，确认使用的是新版托盘小窗。
+右键点击 Windows 通知区域的 CC Switch 图标，托盘小窗旁会显示「远程管理」。它跟随小窗显示和隐藏，不修改 CC Switch 程序，也不增加托盘图标。若没有出现，请确认 CC Switch 正在运行，且使用的是兼容的新版托盘小窗。
 
 - **手机扫码配对** 在小窗内扫码，点「返回」即可继续管理。每次生成一张新的二维码，已配对的手机不受影响。
 - **已配对设备** 在小窗内查看编号和到期时间，有多台时可翻页，点「返回」回到主菜单。对照手机「更多」中的本机编号，可单独解绑，或全部解绑并作废待扫二维码。

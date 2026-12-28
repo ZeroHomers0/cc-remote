@@ -50,7 +50,7 @@ func Run() {
 	if !filepath.IsAbs(exe) || !strings.EqualFold(filepath.Base(exe), "cc-switch.exe") {
 		log.Fatal("invalid CC Switch path")
 	}
-	if mode == "launch" {
+	if mode == "launch" && find() == 0 {
 		cmd := exec.Command(exe)
 		cmd.Dir = filepath.Dir(exe)
 		if err := cmd.Start(); err != nil {
@@ -161,15 +161,29 @@ func Run() {
 		}
 		return
 	}
-	if b.pid == 0 {
-		return
-	}
 	m, e := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr("Local\\CCRemoteWorkersV2"))
+	if m != 0 {
+		defer windows.CloseHandle(m)
+	}
 	if e != nil {
 		return
 	}
-	defer windows.CloseHandle(m)
-	proc, e := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(b.pid))
+	os.Remove(filepath.Join(dir, "ready.pid"))
+	u.Scheme = "wss"
+	u.Path = "/api/host"
+	first := mode == "run-pair"
+	for {
+		if pid := find(); pid != 0 {
+			s.b = NewBridge(pid, filepath.Join(home, ".cc-switch"))
+			followHost(pid, dir, cfg.URL, u.String(), s, first)
+			first = false
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func followHost(pid int, dir, site, endpoint string, s Service, first bool) {
+	proc, e := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
 	if e != nil {
 		return
 	}
@@ -177,12 +191,10 @@ func Run() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { windows.WaitForSingleObject(proc, windows.INFINITE); cancel() }()
-	go watchPanel(b.pid, cfg.URL)
-	u.Scheme = "wss"
-	u.Path = "/api/host"
+	go watchPanel(ctx, pid, site, first)
 	backoff := time.Second
 	for ctx.Err() == nil {
-		err := Connect(ctx, u.String(), s, func() {
+		err := Connect(ctx, endpoint, s, func() {
 			backoff = time.Second
 			log.Print("worker connected")
 			os.WriteFile(filepath.Join(dir, "ready.pid"), []byte(fmt.Sprint(os.Getpid())), 0600)

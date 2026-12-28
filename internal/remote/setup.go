@@ -2,6 +2,7 @@ package remote
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/base64"
 	"encoding/binary"
@@ -46,14 +47,13 @@ var panelCode string
 //go:embed windows/panel.ps1
 var panelScript string
 
-func watchPanel(pid int, url string) {
+func watchPanel(ctx context.Context, pid int, url string, first bool) {
 	var buf bytes.Buffer
 	binary.Write(&buf, binary.LittleEndian, utf16.Encode([]rune(strings.TrimPrefix(panelScript, "\ufeff"))))
-	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-STA", "-EncodedCommand", base64.StdEncoding.EncodeToString(buf.Bytes()))
-	first := len(os.Args) > 1 && os.Args[1] == "run-pair"
+	cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-STA", "-EncodedCommand", base64.StdEncoding.EncodeToString(buf.Bytes()))
 	cmd.Env = append(os.Environ(), "CC_PANEL_FIRST="+strconv.FormatBool(first), "CC_PANEL_INSTALL="+strings.TrimPrefix(installer, "\ufeff"), "CC_PANEL_CS="+strings.TrimPrefix(panelCode, "\ufeff"), "CC_PANEL_PID="+strconv.Itoa(os.Getpid()), "CC_PANEL_HOST="+strconv.Itoa(pid), "CC_PANEL_URL="+url)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000 /* CREATE_NO_WINDOW */}
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Run(); err != nil && ctx.Err() == nil {
 		log.Printf("panel stopped: %v", err)
 	}
 }
